@@ -24,6 +24,7 @@ struct St {
     last: Mutex<Option<Vec<u8>>>,
     dec_tx: Mutex<Option<std::sync::mpsc::Sender<Vec<u8>>>>,
     h264_q: Mutex<std::collections::VecDeque<Vec<u8>>>,
+    sig_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
     canvas: Mutex<Option<image::RgbaImage>>,
     clip: Mutex<String>,
     term: Mutex<String>,
@@ -54,6 +55,7 @@ pub async fn run() -> anyhow::Result<()> {
         last: Mutex::new(None),
         dec_tx: Mutex::new(None),
         h264_q: Mutex::new(std::collections::VecDeque::new()),
+        sig_tx: Mutex::new(None),
         canvas: Mutex::new(None),
         clip: Mutex::new(String::new()),
         term: Mutex::new(String::new()),
@@ -74,6 +76,11 @@ pub async fn run() -> anyhow::Result<()> {
                             *st.canvas.lock().await = Some(img.to_rgba8());
                         }
                         *st.last.lock().await = Some(f);
+                    }
+                    Event::H264(d) => {
+                        let mut q = st.h264_q.lock().await;
+                        q.push_back(d);
+                        while q.len() > 240 { q.pop_front(); }
                     }
                     Event::Roi(payload) => {
                         if payload.len() > 16 {
@@ -248,6 +255,8 @@ fn find_eoi(buf: &[u8], from: usize) -> Option<usize> {
 async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
     let (ws, _) = tokio_tungstenite::connect_async(signal).await?;
     let (mut sink, mut stream) = ws.split();
+    let (tx_out, mut rx_out) = tokio::sync::mpsc::unbounded_channel::<String>();
+    *st.sig_tx.lock().await = Some(tx_out);
     let reg = json!({
         "type":"register",
         "device_id": st.my_id,
@@ -256,6 +265,11 @@ async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
         "endpoints": st.node.endpoint_json(None),
     });
     sink.send(TMsg::Text(reg.to_string())).await?;
+    tokio::spawn(async move {
+        while let Some(m) = rx_out.recv().await {
+            if sink.send(TMsg::Text(m)).await.is_err() { break; }
+        }
+    });
 
     let st2 = st.clone();
     tokio::spawn(async move {
@@ -369,11 +383,19 @@ async fn dispatch(st: &S, m: &str, p: Value) -> Value {
         "listPeers" => json!(*st.peers.lock().await),
         "call" => {
             *st.status.lock().await = "calling".into();
+            if let Some(tx) = st.sig_tx.lock().await.as_ref() {
+                let id = p.get("id").and_then(|x| x.as_str()).unwrap_or("");
+                let code = p.get("code").and_then(|x| x.as_str()).unwrap_or("");
+                let _ = tx.send(json!({"type":"call","target":id,"code":code}).to_string());
+            }
             json!(true)
         }
         "hangup" => {
             *st.status.lock().await = "idle".into();
             *st.connected.lock().await = false;
+            if let Some(tx) = st.sig_tx.lock().await.as_ref() {
+                let _ = tx.send(json!({"type":"hangup","room":""}).to_string());
+            }
             json!(true)
         }
         "pollFrame" => {

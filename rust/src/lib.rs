@@ -92,7 +92,7 @@ impl Node {
                     }
                     continue;
                 }
-                if typ != T_FRAME && typ != T_INPUT && typ != T_CTRL && typ != T_FRAME_ROI {
+                if typ != T_FRAME && typ != T_INPUT && typ != T_CTRL && typ != T_FRAME_ROI && typ != T_H264 {
                     continue;
                 }
                 // 所有类型统一按 frameId 重组（CTRL/INPUT 也可能是多片大消息）
