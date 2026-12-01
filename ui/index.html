@@ -50,7 +50,7 @@
   <aside class="sidebar">
     <div class="nav-group">
       <div class="nav-item" data-page="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-device"/></svg>我的设备<span class="arrow">⌃</span></div>
-      <div class="nav-dev active" data-page="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-device"/></svg>PC-20230622M...</div>
+      <div class="nav-dev active" data-page="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-device"/></svg>MY-PC</div>
       <div class="nav-dev" data-page="home" data-todo="全部设备列表（当前仅本机设备）"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>全部设备</div>
     </div>
     <div class="nav-group">
@@ -67,7 +67,7 @@
     <div class="page show" id="page-home">
       <div class="dev-head">
         <span class="dev-status">离线</span>
-        <span class="dev-name">PC-20230622MGRZ</span>
+        <span class="dev-name">MY-PC</span>
         <span class="dev-more">⋮</span>
       </div>
       <div class="dev-card">
@@ -155,6 +155,15 @@
   </div>
 </div>
 
+<div id="toast" class="toast"></div>
+<div class="term-panel" id="termPanel">
+  <div class="term-head"><span>终端 · 被控端</span><span class="term-close" id="termClose">✕</span></div>
+  <pre class="term-out" id="termOut"></pre>
+  <input class="term-in" id="termInput" placeholder="输入命令后回车（exit 退出）" autocomplete="off">
+</div>
+<input type="file" id="filePicker" style="display:none">
+
+<script src="bridge.js"></script>
 <script>
 
 // ---- 提示与未实现入口 ----
@@ -276,6 +285,64 @@ $('#btnConnect').onclick = () => {
   setTimeout(()=>{ $('#btnConnect').classList.remove('disabled'); $('#btnConnect').textContent='连接'; }, 3000);
 };
 
+// ---- H.264 解码（WebCodecs）+ JPEG 回退 ----
+const remoteCanvas = document.getElementById('remoteCanvas');
+const cctx = remoteCanvas.getContext('2d');
+let vd = null, vdReady = false, vdBroken = false, vdPending = [], gotH264 = false;
+
+function b64ToBytes(b64){
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function startVd(){
+  if(vd || vdBroken || !('VideoDecoder' in window)) return;
+  try {
+    vd = new VideoDecoder({
+      output: frame => {
+        remoteCanvas.width = frame.displayWidth;
+        remoteCanvas.height = frame.displayHeight;
+        cctx.drawImage(frame, 0, 0);
+        frame.close();
+        remoteCanvas.style.display = 'block';
+        document.getElementById('remoteImg').style.display = 'none';
+        document.getElementById('remoteTip').style.display = 'none';
+        gotH264 = true;
+        fpsCount++;
+      },
+      error: e => {
+        vdBroken = true;
+        try { vd && vd.close(); } catch(_) {}
+        vd = null; vdReady = false;
+        document.title = '星联远程 · 解码失败';
+        console.error('VideoDecoder', e);
+      },
+    });
+    vd.configure({ codec: 'avc1.640034', optimizeForLatency: true });
+    vdReady = true;
+  } catch(e) {
+    vdBroken = true; vd = null; vdReady = false;
+  }
+}
+
+function feedH264(bytes){
+  if(!vdReady || !vd) return;
+  const isKey = /(^|[\x00\x00\x01])\x65/.test(String.fromCharCode(...bytes.slice(0, 8))) || bytes[4] === 0x65;
+  // 判定 NAL type: 找首个 start code 后的 nal header
+  let nalType = 1, i = 0;
+  while(i + 3 < bytes.length){
+    if(bytes[i] === 0 && bytes[i+1] === 0 && bytes[i+2] === 1){ nalType = bytes[i+3] & 0x1f; break; }
+    if(bytes[i] === 0 && bytes[i+1] === 0 && bytes[i+2] === 0 && bytes[i+3] === 1){ nalType = bytes[i+4] & 0x1f; break; }
+    i++;
+  }
+  const key = isKey || nalType === 5 || nalType === 7;
+  try {
+    vd.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: performance.now()*1000, data: bytes }));
+  } catch(e) { /* 队列满时丢弃 */ }
+}
+
 function openRemote(s){
   $('#remoteWin').classList.add('show');
   $('#remoteTitle').textContent = '远程桌面 · ' + (s.device_id || '设备');
@@ -286,14 +353,24 @@ function openRemote(s){
 }
 $('#btnDisconnect').onclick = () => { if(api()) api().hangup(); $('#remoteWin').classList.remove('show'); };
 
-// 接收 P2P 画面帧（唯一 pollFrame 消费者，避免缩略图偷帧）
+// 统一轮询：H.264 优先，无数据时回退 JPEG
 setInterval(() => {
-  if(!api() || !$('#remoteWin').classList.contains('show')) return;
+  if(!api()) return;
+  api().pollH264().then(b64 => {
+    if(!b64) return;
+    if(!$('#remoteWin').classList.contains('show')) openRemote({ device_id: '远端设备' });
+    feedH264(b64ToBytes(b64));
+  }).catch(()=>{});
+}, 6);
+
+// JPEG 回退（仅当 H.264 无数据时）
+setInterval(() => {
+  if(!api() || gotH264 || !$('#remoteWin').classList.contains('show')) return;
   api().pollFrame().then(f => {
     if(f){ $('#remoteImg').src = 'data:image/jpeg;base64,' + f;
       $('#remoteImg').style.display='block'; $('#remoteTip').style.display='none'; fpsCount++; }
   }).catch(()=>{});
-}, 7);
+}, 12);
 
 // 键鼠注入：统一坐标换算，mousemove 复用 send
 const img = $('#remoteImg');
@@ -441,12 +518,5 @@ function loadThumb(){
 }
 loadThumb();
 </script>
-<div id="toast" class="toast"></div>
-<div class="term-panel" id="termPanel">
-  <div class="term-head"><span>终端 · 被控端</span><span class="term-close" id="termClose">✕</span></div>
-  <pre class="term-out" id="termOut"></pre>
-  <input class="term-in" id="termInput" placeholder="输入命令后回车（exit 退出）" autocomplete="off">
-</div>
-<input type="file" id="filePicker" style="display:none">
 </body>
 </html>

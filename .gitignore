@@ -5,6 +5,7 @@ build/
 __pycache__/
 *.pyc
 *.log
+*.err
 .head.tmp
 .net.tmp
 android/.gradle/
@@ -16,3 +17,13 @@ android/patch_audit.py
 *.tmp
 rust/target/
 release_rust/
+
+# 本地构建/运行产物（不入库）
+/*.png
+/*.exe
+/*.dll
+/*.WebView2/
+sample.h264
+ui/_check.js
+android_assets/
+release_single/

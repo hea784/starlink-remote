@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.view.TextureView
 import android.os.Bundle
 import android.widget.Toast
 import android.util.Log
@@ -97,6 +99,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -128,12 +131,35 @@ object Net {
         set(v) { latestState.value = v }
     @Volatile var connected: Boolean = false
     @Volatile var frameCount: Long = 0
+    @Volatile var recvAuCount: Long = 0
+    @Volatile private var h264Seen = false
+    @Volatile private var h264PktSeen = false
     @Volatile var watchOnly: Boolean = false
     @Volatile var lastClip: String? = null
     @Volatile var termBuf: String = ""
     @Volatile var appCtx: android.content.Context? = null
     @Volatile var serverHost: String = "10.0.2.2"
     @Volatile var serverPort: Int = 8765
+
+    // H.264 硬解状态（Compose 可观察）
+    var h264Active by androidx.compose.runtime.mutableStateOf(false)
+    var streamW by androidx.compose.runtime.mutableIntStateOf(1920)
+    var streamH by androidx.compose.runtime.mutableIntStateOf(1080)
+
+    val h264 = H264Decoder(
+        onFrame = { frameCount++ },
+        onSize = { w, h -> streamW = w; streamH = h },
+        onActive = { h264Active = true },
+    )
+
+    fun attachH264(surface: android.view.Surface) {
+        Log.i("SL", "h264 attach surface")
+        h264.attach(surface)
+    }
+    fun detachH264() {
+        h264.detach()
+        h264Active = false
+    }
 
     private val http = OkHttpClient()
     private var ws: WebSocket? = null
@@ -144,6 +170,7 @@ object Net {
     @Volatile private var reflexiveIp: String? = null
     @Volatile private var reflexivePort: Int = -1
     private val chunkMap = HashMap<Long, HashMap<Int, ByteArray>>()
+    private val recentH264 = ArrayDeque<Int>()
     private val lock = Object()
 
     fun start(host: String, port: Int) {
@@ -152,6 +179,7 @@ object Net {
         serverPort = port
         running = true
         udp = DatagramSocket()
+        try { udp?.receiveBufferSize = 4 * 1024 * 1024 } catch (_: Exception) {}
         recvThread = Thread { recvLoop() }.also { it.isDaemon = true; it.start() }
         Thread { stunLoop() }.also { it.isDaemon = true; it.start() }
         Thread { keepAliveLoop() }.also { it.isDaemon = true; it.start() }
@@ -166,6 +194,9 @@ object Net {
         udp = null
         connected = false
         status = "idle"
+        h264Active = false
+        h264.reset()
+        synchronized(lock) { recentH264.clear(); chunkMap.clear() }
     }
 
     private fun connectWs() {
@@ -177,6 +208,7 @@ object Net {
                     put("type", "register")
                     put("device_id", myId)
                     put("code", myCode)
+                    put("caps", org.json.JSONArray().put("h264"))
                     put("endpoints", JSONObject().apply {
                         put("ip", localIp())
                         put("port", udp?.localPort ?: 0)
@@ -273,6 +305,9 @@ object Net {
     fun listPeers() = sendJson(JSONObject().put("type", "list_peers"))
 
     fun call(target: String, code: String) {
+        h264Active = false
+        h264.reset()
+        synchronized(lock) { recentH264.clear(); chunkMap.clear() }
         status = "calling"
         sendJson(JSONObject().apply {
             put("type", "call")
@@ -289,6 +324,9 @@ object Net {
         peerAddr = null
         connected = false
         status = "idle"
+        h264Active = false
+        h264.reset()
+        synchronized(lock) { recentH264.clear(); chunkMap.clear() }
     }
 
     private fun punch(ep: JSONObject) {
@@ -421,6 +459,10 @@ object Net {
                     continue
                 }
                 if (type == 2 && latest == null) Log.i("SL", "frame chunk from ${pkt.address}:${pkt.port}")
+                if (type == 5 && !h264PktSeen) {
+                    h264PktSeen = true
+                    Log.i("SL", "h264 pkt first fid=$fid idx=$idx total=$total len=${payload.size}")
+                }
                 if (type == 4) {
                     val text = String(payload)
                     try {
@@ -444,7 +486,7 @@ object Net {
                     } catch (_: Exception) {}
                     continue
                 }
-                if (type != 2) continue
+                if (type != 2 && type != 5) continue
                 val key = type.toLong() * 1_000_000_000L + fid
                 synchronized(lock) {
                     val slots = chunkMap.getOrPut(key) { HashMap() }
@@ -458,8 +500,18 @@ object Net {
                             off += c.size
                         }
                         chunkMap.remove(key)
-                        val bmp = BitmapFactory.decodeByteArray(merged, 0, merged.size)
-                        if (bmp != null) { if (latest == null) Log.i("SL", "first frame ${bmp.width}x${bmp.height}"); latest = bmp; frameCount++ }
+                        if (type == 5) {
+                            if (!recentH264.contains(fid)) {
+                                recentH264.addLast(fid)
+                                while (recentH264.size > 32) recentH264.removeFirst()
+                                recvAuCount++
+                                if (!h264Seen) { h264Seen = true; Log.i("SL", "h264 chunks in, first size=${merged.size}") }
+                                h264.feed(merged)
+                            }
+                        } else {
+                            val bmp = BitmapFactory.decodeByteArray(merged, 0, merged.size)
+                            if (bmp != null) { if (latest == null) Log.i("SL", "first frame ${bmp.width}x${bmp.height}"); latest = bmp; frameCount++ }
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -614,7 +666,7 @@ private fun DeviceListScreen(state: String, onOpen: (String) -> Unit) {
         Spacer(Modifier.height(18.dp))
         SectionRow("离线设备 1", offlineOpen) { offlineOpen = !offlineOpen }
         if (offlineOpen) {
-            DeviceCard("PC-20230622MGRZ", false, null) { onOpen("PC-20230622MGRZ") }
+            DeviceCard("MY-PC", false, null) { onOpen("MY-PC") }
         }
         Spacer(Modifier.height(28.dp))
     }
@@ -1233,16 +1285,20 @@ private fun RemoteScreen() {
                 Text("远程桌面", color = Color(0xFFD5D9E0), fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
                 var fps by remember { mutableIntStateOf(0) }
+                var recv by remember { mutableIntStateOf(0) }
                 var lastCount by remember { mutableLongStateOf(Net.frameCount) }
+                var lastRecv by remember { mutableLongStateOf(Net.recvAuCount) }
                 LaunchedEffect(Unit) {
                     while (true) {
                         delay(1000)
                         fps = (Net.frameCount - lastCount).toInt().coerceAtLeast(0)
                         lastCount = Net.frameCount
+                        recv = (Net.recvAuCount - lastRecv).toInt().coerceAtLeast(0)
+                        lastRecv = Net.recvAuCount
                     }
                 }
                 Surface(color = Color(0x2234C759), shape = RoundedCornerShape(10.dp)) {
-                    Text("$fps FPS", color = Color(0xFF9FE3B0), fontSize = 11.sp,
+                    Text("解$fps · 收$recv/s", color = Color(0xFF9FE3B0), fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                 }
                 Spacer(Modifier.weight(1f))
@@ -1287,17 +1343,38 @@ private fun RemoteScreen() {
                 }
             }
             Box(Modifier.fillMaxSize()) {
+                // H.264 硬解输出（MediaCodec -> TextureView）
+                AndroidView(
+                    factory = { c ->
+                        TextureView(c).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    Net.attachH264(android.view.Surface(st))
+                                }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    Net.detachH264()
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                            }
+                        }
+                    },
+                    update = { it.alpha = if (Net.h264Active) 1f else 0f },
+                    modifier = Modifier.fillMaxSize()
+                )
                 val bmp = Net.latest
-                if (bmp == null) {
+                val streaming = Net.h264Active || bmp != null
+                if (!streaming) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.Info, contentDescription = null, tint = Color(0xFF767C85), modifier = Modifier.size(28.dp))
                         Spacer(Modifier.height(8.dp))
                         Text("正在建立 P2P 直连…", color = Color(0xFF767C85), fontSize = 13.sp)
                     }
                 } else {
+                    val bw = if (Net.h264Active) Net.streamW.toFloat() else (bmp?.width ?: 1920).toFloat()
+                    val bh = if (Net.h264Active) Net.streamH.toFloat() else (bmp?.height ?: 1080).toFloat()
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val bw = bmp.width.toFloat()
-                        val bh = bmp.height.toFloat()
                         val cw = constraints.maxWidth.toFloat()
                         val ch = constraints.maxHeight.toFloat()
                         val scale = minOf(cw / bw, ch / bh)
@@ -1308,19 +1385,21 @@ private fun RemoteScreen() {
                             val py = ((y - top) / scale).coerceIn(0f, bh - 1f)
                             return px to py
                         }
-                        Image(
-                            bitmap = bmp.asImageBitmap(), contentDescription = "远程桌面画面",
-                            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
-                        )
+                        if (!Net.h264Active && bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(), contentDescription = "远程桌面画面",
+                                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         Box(
                             Modifier.fillMaxSize()
-                                .pointerInput(bmp) {
+                                .pointerInput(bw, bh) {
                                     detectTapGestures { offset ->
                                         val (px, py) = map(offset.x, offset.y)
                                         Net.sendInput("""{"t":"click","x":${px.toInt()},"y":${py.toInt()},"b":"left"}""")
                                     }
                                 }
-                                .pointerInput(bmp) {
+                                .pointerInput(bw, bh) {
                                     detectDragGestures { change, _ ->
                                         change.consume()
                                         val (px, py) = map(change.position.x, change.position.y)

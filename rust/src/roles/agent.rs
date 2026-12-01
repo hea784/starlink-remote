@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use starlink_rs::{capture_jpeg, Event, Node};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,9 +24,11 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     #[derive(Clone, Copy)]
     struct Cfg { monitor: usize, fps: f64, scale: f32, quality: u8 }
     let cfg = Arc::new(Mutex::new(Cfg { monitor: env_or("REMOTE_MONITOR","1").parse().unwrap_or(1),
-        fps: env_or("REMOTE_FPS","60").parse().unwrap_or(60.0),
+        fps: env_or("REMOTE_FPS","144").parse().unwrap_or(144.0),
         scale: env_or("REMOTE_SCALE","0.45").parse().unwrap_or(0.45),
         quality: env_or("REMOTE_QUALITY","38").parse().unwrap_or(38) }));
+    // 对端不支持 H.264（如 Android）时切到高帧率 JPEG 兼容流
+    let jpeg_only = Arc::new(AtomicBool::new(false));
     let node = Arc::new(Node::new()?);
     println!("[agent] {} code={} endpoint={}", device_id, code, node.endpoint_json(advertise.as_deref()));
 
@@ -44,6 +47,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     {
         let node = node.clone();
         let cfg = cfg.clone();
+        let jpeg_only_outer = jpeg_only.clone();
         // 编码后端：REMOTE_CODEC=h264-native 走 DXGI+NVENC 直连（无 hwdownload）；
         // h264 走 ffmpeg NVENC；否则 MJPEG
         std::thread::spawn(move || {
@@ -56,6 +60,21 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(26);
                 let rc = std::env::var("REMOTE_RC").unwrap_or_else(|_| "constqp".to_string());
+                // 兼容流：不支持 H.264 的客户端（旧版 Android）走 30fps JPEG
+                {
+                    let node = node.clone();
+                    let monitor = c0.monitor;
+                    let jpeg_only_c = jpeg_only_outer;
+                    std::thread::spawn(move || loop {
+                        let fast = jpeg_only_c.load(Ordering::Relaxed);
+                        std::thread::sleep(Duration::from_millis(if fast { 33 } else { 200 }));
+                        if node.endpoint_json(None).get("observed_ip").is_none() { continue; }
+                        let (scale, q) = if fast { (0.45f32, 45u8) } else { (0.35f32, 40u8) };
+                        if let Ok(jpg) = capture_jpeg(monitor, scale, q) {
+                            node.send_jpeg(&jpg);
+                        }
+                    });
+                }
                 #[cfg(windows)]
                 {
                     if let Err(e) = starlink_rs::native_h264::run_stream(
@@ -318,6 +337,10 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
         };
         match v.get("type").and_then(|x| x.as_str()).unwrap_or("") {
             "incoming" => {
+                if let Some(arr) = v.get("caps").and_then(|x| x.as_array()) {
+                    let has_h264 = arr.iter().any(|c| c.as_str() == Some("h264"));
+                    jpeg_only.store(!has_h264, Ordering::Relaxed);
+                }
                 let room = v.get("room").cloned().unwrap_or(json!(""));
                 let reply = json!({"type":"accept","room":room});
                 sink.send(Message::Text(reply.to_string())).await?;
@@ -333,7 +356,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                     node.punch(ep, Some(&host));
                 }
             }
-            "hungup" => {}
+            "hungup" => { jpeg_only.store(false, Ordering::Relaxed); }
             _ => {}
         }
         // 周期性重发注册（带最新 endpoint）

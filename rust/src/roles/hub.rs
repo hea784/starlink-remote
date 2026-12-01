@@ -105,7 +105,8 @@ async fn handle(socket: WebSocket, st: AppState) {
                     Some(p) => {
                         let room = format!("{:08x}", rand::random::<u32>());
                         let from = me.clone().unwrap_or_default();
-                        send(&p.tx, json!({"type":"incoming","room":room,"from":from}));
+                        let my_caps = peers.get(&from).map(|x| x.caps.clone()).unwrap_or(json!([]));
+                        send(&p.tx, json!({"type":"incoming","room":room,"from":from,"caps":my_caps}));
                         send(&tx, json!({"type":"calling","room":room}));
                         let target_ep = p.endpoints.clone();
                         let target_caps = p.caps.clone();

@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message as TMsg;
 
 #[derive(Debug)]
-enum UserEvent { Minimize, Maximize, Close }
+enum UserEvent { Drag, Minimize, Maximize, Close }
 
 struct St {
     node: Arc<Node>,
@@ -40,7 +40,12 @@ fn env_or(k: &str, d: &str) -> String {
 }
 
 pub async fn run() -> anyhow::Result<()> {
-    let ui_dir = std::env::var("UI_DIR").unwrap_or_else(|_| "ui".into());
+    let ui_dir = std::env::var("UI_DIR").unwrap_or_else(|_| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("ui").to_string_lossy().to_string()))
+            .unwrap_or_else(|| "ui".into())
+    });
     let port: u16 = env_or("UI_PORT", "8800").parse().unwrap_or(8800);
     let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
 
@@ -194,10 +199,24 @@ pub async fn run() -> anyhow::Result<()> {
     let _webview = wry::WebViewBuilder::new()
         .with_url(&url)
         .with_devtools(false)
+        .with_ipc_handler({
+            let proxy = proxy.clone();
+            move |req: wry::http::Request<String>| {
+                let ev = match req.body().as_str() {
+                    "drag" => Some(UserEvent::Drag),
+                    "min" => Some(UserEvent::Minimize),
+                    "max" => Some(UserEvent::Maximize),
+                    "close" => Some(UserEvent::Close),
+                    _ => None,
+                };
+                if let Some(e) = ev { let _ = proxy.send_event(e); }
+            }
+        })
         .build(&window)?;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            tao::event::Event::UserEvent(UserEvent::Drag) => { let _ = window.drag_window(); }
             tao::event::Event::UserEvent(UserEvent::Minimize) => window.set_minimized(true),
             tao::event::Event::UserEvent(UserEvent::Maximize) => {
                 let now = window.is_maximized();
@@ -261,10 +280,20 @@ async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
         "type":"register",
         "device_id": st.my_id,
         "code": st.my_code,
-        "caps": ["roi"],
+        "caps": ["roi","h264"],
         "endpoints": st.node.endpoint_json(None),
     });
     sink.send(TMsg::Text(reg.to_string())).await?;
+    sink.send(TMsg::Text(json!({"type":"list_peers"}).to_string())).await?;
+    let tx_poll = st.sig_tx.lock().await.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            if let Some(t) = &tx_poll {
+                if t.send(json!({"type":"list_peers"}).to_string()).is_err() { break; }
+            } else { break; }
+        }
+    });
     tokio::spawn(async move {
         while let Some(m) = rx_out.recv().await {
             if sink.send(TMsg::Text(m)).await.is_err() { break; }
@@ -318,16 +347,16 @@ async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn root() -> impl IntoResponse {
-    let p = std::path::Path::new("ui/index.html");
+async fn root(State((_st, ui_dir)): State<(S, String)>) -> impl IntoResponse {
+    let p = std::path::Path::new(&ui_dir).join("index.html");
     match std::fs::read(p) {
         Ok(b) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], b).into_response(),
         Err(_) => "ui/index.html not found".into_response(),
     }
 }
 
-async fn static_file(Path(path): Path<String>) -> Response {
-    let full = std::path::Path::new("ui").join(path.replace("..", ""));
+async fn static_file(Path(path): Path<String>, State((_st, ui_dir)): State<(S, String)>) -> Response {
+    let full = std::path::Path::new(&ui_dir).join(path.replace("..", ""));
     match std::fs::read(&full) {
         Ok(b) => {
             let ct = match full.extension().and_then(|e| e.to_str()).unwrap_or("") {
@@ -384,8 +413,13 @@ async fn dispatch(st: &S, m: &str, p: Value) -> Value {
         "call" => {
             *st.status.lock().await = "calling".into();
             if let Some(tx) = st.sig_tx.lock().await.as_ref() {
-                let id = p.get("id").and_then(|x| x.as_str()).unwrap_or("");
-                let code = p.get("code").and_then(|x| x.as_str()).unwrap_or("");
+                let (id, code) = if let Some(a) = p.as_array() {
+                    (a.first().and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                     a.get(1).and_then(|x| x.as_str()).unwrap_or("").to_string())
+                } else {
+                    (p.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                     p.get("code").and_then(|x| x.as_str()).unwrap_or("").to_string())
+                };
                 let _ = tx.send(json!({"type":"call","target":id,"code":code}).to_string());
             }
             json!(true)

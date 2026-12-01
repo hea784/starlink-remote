@@ -171,6 +171,10 @@ impl Node {
     }
 
     fn send_chunks(&self, typ: u8, payload: &[u8]) {
+        self.send_chunks_n(typ, payload, 1);
+    }
+
+    fn send_chunks_n(&self, typ: u8, payload: &[u8], copies: usize) {
         let targets = self.peers.lock().unwrap().clone();
         if targets.is_empty() {
             return;
@@ -188,8 +192,10 @@ impl Node {
             pkt.extend_from_slice(&i.to_be_bytes());
             pkt.extend_from_slice(&total.to_be_bytes());
             pkt.extend_from_slice(chunk);
-            for t in targets.iter().take(2) {
-                let _ = self.sock.send_to(&pkt, t);
+            for t in targets.iter() {
+                for _ in 0..copies {
+                    let _ = self.sock.send_to(&pkt, t);
+                }
             }
         }
     }
@@ -207,7 +213,8 @@ impl Node {
     }
 
     pub fn send_h264(&self, data: &[u8]) {
-        self.send_chunks(T_H264, data);
+        // 双份发送：丢包时同 frameId 覆盖，不增加解码负担
+        self.send_chunks_n(T_H264, data, 2);
     }
 
     pub fn send_roi(&self, x: u32, y: u32, w: u32, h: u32, jpeg: &[u8]) {
