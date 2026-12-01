@@ -67,12 +67,19 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                 };
                 let mut out = child.stdout.take().unwrap();
                 let mut tmp = [0u8; 65536];
+                let mut total: u64 = 0;
+                let mut last = std::time::Instant::now();
                 loop {
                     match out.read(&mut tmp) {
-                        Ok(0) | Err(_) => break,
+                        Ok(0) | Err(_) => { eprintln!("[agent] nvenc stream ended"); break }
                         Ok(n) => {
-                            if !node.endpoint_json(None).get("observed_ip").is_none() {
-                                node.send_h264(&tmp[..n]);
+                            total += n as u64;
+                            let has_peer = !node.endpoint_json(None).get("observed_ip").is_none();
+                            if has_peer { node.send_h264(&tmp[..n]); }
+                            if last.elapsed().as_secs() >= 2 {
+                                println!("[agent] h264 bytes={} KB/s≈{:.0} peer={} (nvenc)",
+                                    total, total as f64 / 2.0 / 1024.0, has_peer);
+                                total = 0; last = std::time::Instant::now();
                             }
                         }
                     }
