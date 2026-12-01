@@ -56,7 +56,7 @@
     <div class="nav-group">
       <div class="nav-item" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-users"/></svg>远程协助<span class="arrow">⌃</span></div>
       <div class="nav-dev" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-link"/></svg>开始协助</div>
-      <div class="nav-dev" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-star"/></svg>收藏设备</div>
+      <div class="nav-dev" data-page="assist" id="navFav"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-star"/></svg>收藏设备</div>
     </div>
     <div class="spacer"></div>
     <div class="nav-item setting" data-page="settings"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg>设置</div>
@@ -90,6 +90,15 @@
       <div class="tabs">
         <div class="tab active">常规</div><div class="tab">安全</div>
         <div class="tab">键盘</div><div class="tab">网络</div>
+      </div>
+      <div class="set-group" style="margin-bottom:16px">
+        <div class="set-row">
+          <div class="info"><div class="t">画面设置</div><div class="d">显示器 / 帧率 / 画质（实时生效于被控端）</div></div>
+          <select class="input" id="cfgMonitor" style="width:110px;padding:8px 10px"><option value="1">显示器 1</option><option value="2">显示器 2</option></select>
+          <select class="input" id="cfgFps" style="width:96px;padding:8px 10px;margin-left:8px"><option>30</option><option>60</option><option selected>90</option><option>144</option></select>
+          <select class="input" id="cfgQuality" style="width:110px;padding:8px 10px;margin-left:8px"><option value="1">流畅</option><option value="2" selected>均衡</option><option value="3">高清</option></select>
+          <button class="btn primary" id="cfgApply" style="margin-left:8px">应用</button>
+        </div>
       </div>
       <div class="set-group" id="setList"></div>
     </div>
@@ -257,6 +266,10 @@ $('#btnConnect').onclick = () => {
   const id = $('#inId').value.trim(), code = $('#inCode').value.trim();
   if(!id || !code){ $('#assistHint').textContent = '请输入设备ID与验证码'; return; }
   $('#btnConnect').classList.add('disabled'); $('#btnConnect').textContent = '呼叫中…';
+  try {
+    const r = JSON.parse(localStorage.getItem('recentPeers') || '[]').filter(x => x.id !== id);
+    r.unshift({ id, code, t: Date.now() }); localStorage.setItem('recentPeers', JSON.stringify(r.slice(0, 10)));
+  } catch(e) {}
   api().call(id, code);
   $('#assistHint').textContent = '正在呼叫 ' + id + ' …';
   setTimeout(()=>{ $('#btnConnect').classList.remove('disabled'); $('#btnConnect').textContent='连接'; }, 3000);
@@ -348,6 +361,27 @@ filePicker.onchange = async () => {
   await api().fileEnd();
   toast('已发送：' + f.name);
   filePicker.value = '';
+};
+
+// ---- 收藏/最近 ----
+const navFav = document.getElementById('navFav');
+if(navFav) navFav.addEventListener('click', () => {
+  try {
+    const r = JSON.parse(localStorage.getItem('recentPeers') || '[]');
+    toast(r.length ? ('最近连接：' + r.map(x => x.id).join('、')) : '暂无最近连接');
+  } catch(e) { toast('暂无最近连接'); }
+}, true);
+
+// ---- 画面设置 ----
+const cfgApply = document.getElementById('cfgApply');
+if(cfgApply) cfgApply.onclick = () => {
+  const m = +document.getElementById('cfgMonitor').value;
+  const f = +document.getElementById('cfgFps').value;
+  const q = +document.getElementById('cfgQuality').value;
+  const scale = q === 1 ? 0.35 : (q === 2 ? 0.45 : 0.6);
+  const quality = q === 1 ? 30 : (q === 2 ? 38 : 55);
+  if(api()) api().sendCfg({ monitor: m, fps: f, scale, quality });
+  toast('画面设置已应用：显示器 ' + m + ' · ' + f + ' FPS');
 };
 
 // ---- 远程终端 ----

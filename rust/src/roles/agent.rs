@@ -17,12 +17,15 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
     let advertise = std::env::var("P2P_ADVERTISE_IP").ok();
     let fps: f64 = env_or("REMOTE_FPS", "144").parse().unwrap_or(144.0);
-    let scale: f32 = env_or("REMOTE_SCALE", "0.45").parse().unwrap_or(0.45);
-    let quality: u8 = env_or("REMOTE_QUALITY", "38").parse().unwrap_or(38);
-    let monitor: usize = env_or("REMOTE_MONITOR", "1").parse().unwrap_or(1);
 
     let term: Arc<Mutex<Option<(Child, std::process::ChildStdin)>>> = Arc::new(Mutex::new(None));
     let recv_file: Arc<Mutex<Option<(std::fs::File, u64, String)>>> = Arc::new(Mutex::new(None));
+    #[derive(Clone, Copy)]
+    struct Cfg { monitor: usize, fps: f64, scale: f32, quality: u8 }
+    let cfg = Arc::new(Mutex::new(Cfg { monitor: env_or("REMOTE_MONITOR","1").parse().unwrap_or(1),
+        fps: env_or("REMOTE_FPS","144").parse().unwrap_or(144.0),
+        scale: env_or("REMOTE_SCALE","0.45").parse().unwrap_or(0.45),
+        quality: env_or("REMOTE_QUALITY","38").parse().unwrap_or(38) }));
     let node = Arc::new(Node::new()?);
     println!("[agent] {} code={} endpoint={}", device_id, code, node.endpoint_json(advertise.as_deref()));
 
@@ -40,14 +43,15 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     // 采集循环
     {
         let node = node.clone();
-        let interval = Duration::from_secs_f64(1.0 / fps.clamp(1.0, 144.0));
+        let cfg = cfg.clone();
         tokio::spawn(async move {
             let mut sent = 0u64;
             let mut last = std::time::Instant::now();
             loop {
+                let c = *cfg.lock().unwrap();
                 let has_peer = !node.endpoint_json(None).get("observed_ip").is_none();
                 if has_peer {
-                    match capture_jpeg(monitor, scale, quality) {
+                    match capture_jpeg(c.monitor, c.scale, c.quality) {
                         Ok(jpg) => {
                             node.send_jpeg(&jpg);
                             sent += 1;
@@ -60,6 +64,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                     sent = 0;
                     last = std::time::Instant::now();
                 }
+                let interval = Duration::from_secs_f64(1.0 / c.fps.clamp(1.0, 144.0));
                 tokio::time::sleep(interval).await;
             }
         });
@@ -67,6 +72,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
 
     let term2 = term.clone();
     let recv_file2 = recv_file.clone();
+    let cfg2 = cfg.clone();
     let node2 = node.clone();
     let mut ev = node.tx.subscribe();
     tokio::spawn(async move {
@@ -137,6 +143,13 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                                 if let Some((mut c, _)) = g.take() {
                                     let _ = c.kill();
                                 }
+                            }
+                            Some("cfg_set") => {
+                                let mut c = cfg2.lock().unwrap();
+                                if let Some(v) = v.get("monitor").and_then(|x| x.as_u64()) { c.monitor = v as usize; }
+                                if let Some(v) = v.get("fps").and_then(|x| x.as_f64()) { c.fps = v; }
+                                if let Some(v) = v.get("scale").and_then(|x| x.as_f64()) { c.scale = v as f32; }
+                                if let Some(v) = v.get("quality").and_then(|x| x.as_u64()) { c.quality = v as u8; }
                             }
                             Some("file_begin") => {
                                 let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("recv.bin");
