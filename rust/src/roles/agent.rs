@@ -57,7 +57,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                         "-i",&format!("ddagrab=0,hwdownload,format=bgra,framerate={}", target_fps as u32),
                         "-vf",&format!("scale={}:-1,format=nv12", width),
                         "-c:v","h264_nvenc","-preset","p1","-tune","ull",
-                        "-g","30","-b:v","8M","-maxrate","12M","-bufsize","4M",
+                        "-g","288","-rc","constqp","-qp","26",
                         "-f","h264","-",
                     ])
                     .stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null())
