@@ -89,7 +89,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                 .args([
                     "-hide_banner", "-loglevel", "error",
                     "-f", "lavfi",
-                    "-i", &format!("ddagrab=0,hwdownload,format=bgra,framerate={}", target_fps as u32),
+                    "-i", &format!("ddagrab=0,hwdownload,format=bgra,framerate={}", ((target_fps*2.0) as u32).min(144).max(2)),
                     "-vf", &format!("scale={}:-1", width),
                     "-q:v", q, "-f", "mjpeg", "-",
                 ])
@@ -114,7 +114,7 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                     let frame = buf[start..end + 2].to_vec();
                     buf.drain(..end + 2);
                     // 严格按目标帧率节流，避免 UDP 洪泛
-                    if last_send.elapsed() < interval { continue; }
+                    if last_send.elapsed().as_secs_f64() < interval.as_secs_f64() * 0.9 { continue; }
                     if !node.endpoint_json(None).get("observed_ip").is_none() {
                         node.send_jpeg(&frame);
                         sent += 1;
