@@ -16,7 +16,7 @@ pub const T_FRAME: u8 = 2;
 pub const T_INPUT: u8 = 3;
 pub const T_CTRL: u8 = 4;
 pub const T_H264: u8 = 5;
-pub const T_FRAME_ROI: u8 = 5;
+pub const T_FRAME_ROI: u8 = 6;  // 与 T_H264 解耦
 
 #[derive(Debug, Clone)]
 pub enum Event {
