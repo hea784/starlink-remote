@@ -1,0 +1,16 @@
+dist/
+build_pyi/
+release/
+build/
+__pycache__/
+*.pyc
+*.log
+.head.tmp
+.net.tmp
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/patch_audit.py
+*.bak
+*.tmp
