@@ -44,8 +44,42 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     {
         let node = node.clone();
         let cfg = cfg.clone();
-        // ddagrab(DXGI 桌面复制) + MJPEG：实测 144FPS 可达（gdigrab 仅 ~60）
+        // 编码后端：REMOTE_CODEC=h264 走 NVENC（带宽约 1/10，144FPS 可行）；否则 MJPEG
         std::thread::spawn(move || {
+            if std::env::var("REMOTE_CODEC").unwrap_or_default() == "h264" {
+                let c0 = *cfg.lock().unwrap();
+                let target_fps = c0.fps.clamp(1.0, 144.0);
+                let width = ((1920.0 * c0.scale) as u32).max(320);
+                let mut child = match std::process::Command::new("ffmpeg")
+                    .args([
+                        "-hide_banner","-loglevel","error",
+                        "-f","lavfi",
+                        "-i",&format!("ddagrab=0,hwdownload,format=bgra,framerate={}", target_fps as u32),
+                        "-vf",&format!("scale={}:-1,format=nv12", width),
+                        "-c:v","h264_nvenc","-preset","p1","-tune","ull",
+                        "-g","30","-b:v","8M","-maxrate","12M","-bufsize","4M",
+                        "-f","h264","-",
+                    ])
+                    .stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null())
+                    .spawn() {
+                    Ok(c) => c,
+                    Err(e) => { eprintln!("[agent] nvenc spawn failed: {e}"); return; }
+                };
+                let mut out = child.stdout.take().unwrap();
+                let mut tmp = [0u8; 65536];
+                loop {
+                    match out.read(&mut tmp) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if !node.endpoint_json(None).get("observed_ip").is_none() {
+                                node.send_h264(&tmp[..n]);
+                            }
+                        }
+                    }
+                }
+                let _ = child.kill();
+                return;
+            }
             let c0 = *cfg.lock().unwrap();
             let width = ((1920.0 * c0.scale) as u32).max(320);
             let q = if c0.quality <= 32 { "9" } else if c0.quality <= 45 { "7" } else { "5" };

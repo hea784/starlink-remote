@@ -22,6 +22,7 @@ struct St {
     connected: Mutex<bool>,
     peers: Mutex<Vec<Value>>,
     last: Mutex<Option<Vec<u8>>>,
+    dec_tx: Mutex<Option<std::sync::mpsc::Sender<Vec<u8>>>>,
     canvas: Mutex<Option<image::RgbaImage>>,
     clip: Mutex<String>,
     term: Mutex<String>,
@@ -50,6 +51,7 @@ pub async fn run() -> anyhow::Result<()> {
         connected: Mutex::new(false),
         peers: Mutex::new(vec![]),
         last: Mutex::new(None),
+        dec_tx: Mutex::new(None),
         canvas: Mutex::new(None),
         clip: Mutex::new(String::new()),
         term: Mutex::new(String::new()),
@@ -196,6 +198,49 @@ pub async fn run() -> anyhow::Result<()> {
             _ => {}
         }
     });
+}
+
+fn run_decoder(rx: std::sync::mpsc::Receiver<Vec<u8>>, st: S) {
+    use std::io::{Read, Write};
+    let mut child = match std::process::Command::new("ffmpeg")
+        .args(["-hide_banner","-loglevel","error","-f","h264","-i","-","-f","mjpeg","-q:v","5","-"])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null()).spawn() {
+        Ok(c) => c, Err(_) => return,
+    };
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = child.stdout.take().unwrap();
+    let st2 = st.clone();
+    std::thread::spawn(move || {
+        let mut buf: Vec<u8> = Vec::with_capacity(1<<20);
+        let mut tmp = [0u8; 65536];
+        loop {
+            match out.read(&mut tmp) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    loop {
+                        let s = match find_soi(&buf) { Some(p) => p, None => break };
+                        let e = match find_eoi(&buf, s+2) { Some(p) => p, None => break };
+                        let f = buf[s..e+2].to_vec();
+                        buf.drain(..e+2);
+                        if let Ok(mut g) = st2.last.try_lock() { *g = Some(f); }
+                    }
+                    if buf.len() > 8*1024*1024 { buf.clear(); }
+                }
+            }
+        }
+    });
+    while let Ok(d) = rx.recv() {
+        if stdin.write_all(&d).is_err() { break; }
+        let _ = stdin.flush();
+    }
+}
+
+fn find_soi(buf: &[u8]) -> Option<usize> { buf.windows(3).position(|w| w == [0xFF,0xD8,0xFF]) }
+fn find_eoi(buf: &[u8], from: usize) -> Option<usize> {
+    if from >= buf.len() { return None; }
+    buf[from..].windows(2).position(|w| w == [0xFF,0xD9]).map(|p| from+p)
 }
 
 async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {

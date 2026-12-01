@@ -12,11 +12,13 @@ pub const T_PUNCH: u8 = 1;
 pub const T_FRAME: u8 = 2;
 pub const T_INPUT: u8 = 3;
 pub const T_CTRL: u8 = 4;
+pub const T_H264: u8 = 5;
 pub const T_FRAME_ROI: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub enum Event {
     Frame(Vec<u8>),
+    H264(Vec<u8>),
     Roi(Vec<u8>),
     Input(String),
     Ctrl(String),
@@ -110,6 +112,7 @@ impl Node {
                         T_FRAME_ROI => { let _ = tx2.send(Event::Roi(merged)); }
                         T_INPUT => { let _ = tx2.send(Event::Input(String::from_utf8_lossy(&merged).to_string())); }
                         T_CTRL => { let _ = tx2.send(Event::Ctrl(String::from_utf8_lossy(&merged).to_string())); }
+                        T_H264 => { let _ = tx2.send(Event::H264(merged)); }
                         _ => {}
                     }
                 }
@@ -198,6 +201,10 @@ impl Node {
 
     pub fn send_jpeg(&self, jpeg: &[u8]) {
         self.send_chunks(T_FRAME, jpeg);
+    }
+
+    pub fn send_h264(&self, data: &[u8]) {
+        self.send_chunks(T_H264, data);
     }
 
     pub fn send_roi(&self, x: u32, y: u32, w: u32, h: u32, jpeg: &[u8]) {
