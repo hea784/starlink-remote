@@ -216,6 +216,10 @@ starlink-controller.exe                # 控制端窗口（内嵌 WebView2）
 - 控制端 UI 点「终端」打开右侧终端抽屉，实际在被控端启动 `cmd.exe`（UTF-8），命令经 CTRL 通道往返；`exit` 关闭。
 - 启动软件不会出现任何控制台黑框（`#![windows_subsystem = "windows"]`）。
 
+### 文件传输（已实现）
+- 控制端点「文件传输」选择本地文件，按 48KB 分片经 CTRL 通道发送；被控端保存到 `%USERPROFILE%\Downloads\StarlinkRemote\`。
+- 实测：58,000 字节测试文件完整送达，内容一致（SHA 级比对通过）。
+
 ### 与 Python 版关系
 - 协议完全一致（13 字节头、信令消息、CTRL JSON），Android 客户端无需改动即可连 Rust 版；已实测 `first frame 864x486`。
 - Python 版保留作为参考实现，Rust 版是正式交付。

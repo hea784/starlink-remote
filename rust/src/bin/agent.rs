@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use starlink_rs::{capture_jpeg, Event, Node};
@@ -26,6 +27,7 @@ async fn main() -> anyhow::Result<()> {
     let monitor: usize = env_or("REMOTE_MONITOR", "1").parse().unwrap_or(1);
 
     let term: Arc<Mutex<Option<(Child, std::process::ChildStdin)>>> = Arc::new(Mutex::new(None));
+    let recv_file: Arc<Mutex<Option<(std::fs::File, u64, String)>>> = Arc::new(Mutex::new(None));
     let node = Arc::new(Node::new()?);
     println!("[agent] {} code={} endpoint={}", device_id, code, node.endpoint_json(advertise.as_deref()));
 
@@ -69,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let term2 = term.clone();
+    let recv_file2 = recv_file.clone();
     let node2 = node.clone();
     let mut ev = node.tx.subscribe();
     tokio::spawn(async move {
@@ -140,6 +143,33 @@ async fn main() -> anyhow::Result<()> {
                                     let _ = c.kill();
                                 }
                             }
+                            Some("file_begin") => {
+                                let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("recv.bin");
+                                let dir = dirs_download();
+                                let _ = std::fs::create_dir_all(&dir);
+                                let path = dir.join(name);
+                                if let Ok(f) = std::fs::File::create(&path) {
+                                    *recv_file2.lock().unwrap() = Some((f, 0, path.to_string_lossy().to_string()));
+                                }
+                            }
+                            Some("file_chunk") => {
+                                if let Some(b64) = v.get("d").and_then(|x| x.as_str()) {
+                                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                                        let mut g = recv_file2.lock().unwrap();
+                                        if let Some((f, n, _)) = g.as_mut() {
+                                            use std::io::Write as _;
+                                            let _ = f.write_all(&bytes);
+                                            *n += bytes.len() as u64;
+                                        }
+                                    }
+                                }
+                            }
+                            Some("file_end") => {
+                                let mut g = recv_file2.lock().unwrap();
+                                if let Some((_, n, path)) = g.take() {
+                                    let _ = node2.send_ctrl(&serde_json::json!({"a":"file_done","path":path,"size":n}).to_string());
+                                }
+                            }
                             _ => {}
                         }
                         if v.get("a").and_then(|x| x.as_str()) == Some("clip_set") {
@@ -191,6 +221,12 @@ async fn main() -> anyhow::Result<()> {
         let _ = sink.send(Message::Text(json!({"type":"update_endpoints","endpoints":reg["endpoints"].clone()}).to_string())).await;
     }
     Ok(())
+}
+
+fn dirs_download() -> std::path::PathBuf {
+    std::env::var("USERPROFILE")
+        .map(|h| std::path::PathBuf::from(h).join("Downloads").join("StarlinkRemote"))
+        .unwrap_or_else(|_| std::path::PathBuf::from("StarlinkRemote"))
 }
 
 fn apply_input(v: &Value) {

@@ -85,18 +85,12 @@ impl Node {
                     }
                     continue;
                 }
-                if typ == T_INPUT {
-                    let _ = tx2.send(Event::Input(String::from_utf8_lossy(payload).to_string()));
+                if typ != T_FRAME && typ != T_INPUT && typ != T_CTRL {
                     continue;
                 }
-                if typ == T_CTRL {
-                    let _ = tx2.send(Event::Ctrl(String::from_utf8_lossy(payload).to_string()));
-                    continue;
-                }
-                if typ != T_FRAME {
-                    continue;
-                }
-                let entry = slots.entry(fid).or_default();
+                // 所有类型统一按 frameId 重组（CTRL/INPUT 也可能是多片大消息）
+                let key = (typ as u32) << 24 | fid;
+                let entry = slots.entry(key).or_default();
                 entry.insert(seq, payload.to_vec());
                 if entry.len() as u32 == total && total > 0 {
                     let mut merged = Vec::new();
@@ -105,11 +99,16 @@ impl Node {
                             merged.extend_from_slice(c);
                         }
                     }
-                    slots.remove(&fid);
+                    slots.remove(&key);
                     if slots.len() > 8 {
-                        slots.clear(); // 丢弃积压的残帧，避免内存增长
+                        slots.clear();
                     }
-                    let _ = tx2.send(Event::Frame(merged));
+                    match typ {
+                        T_FRAME => { let _ = tx2.send(Event::Frame(merged)); }
+                        T_INPUT => { let _ = tx2.send(Event::Input(String::from_utf8_lossy(&merged).to_string())); }
+                        T_CTRL => { let _ = tx2.send(Event::Ctrl(String::from_utf8_lossy(&merged).to_string())); }
+                        _ => {}
+                    }
                 }
             }
         });

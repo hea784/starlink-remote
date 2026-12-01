@@ -337,6 +337,22 @@ async fn dispatch(st: &S, m: &str, p: Value) -> Value {
             Ok(j) => json!(base64::engine::general_purpose::STANDARD.encode(j)),
             Err(_) => json!(null),
         },
+        "fileBegin" => {
+            if let Some(name) = p.get("name").and_then(|x| x.as_str()) {
+                st.node.send_ctrl(&json!({"a":"file_begin","name":name}).to_string());
+            }
+            json!(true)
+        }
+        "fileChunk" => {
+            if let Some(d) = p.get("d").and_then(|x| x.as_str()) {
+                st.node.send_ctrl(&json!({"a":"file_chunk","d":d}).to_string());
+            }
+            json!(true)
+        }
+        "fileEnd" => {
+            st.node.send_ctrl("{\"a\":\"file_end\"}");
+            json!(true)
+        }
         "termOpen" => {
             st.node.send_ctrl("{\"a\":\"term_open\"}");
             json!(true)

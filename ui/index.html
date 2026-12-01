@@ -73,7 +73,7 @@
       <div class="dev-card">
         <img class="dev-shot" id="devShot" alt="设备桌面" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='675'%3E%3Crect width='1200' height='675' fill='%231b1d24'/%3E%3C/svg%3E">
         <div class="dev-actions">
-          <div class="act" data-todo="文件传输"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-files"/></svg>文件传输</div>
+          <div class="act" id="actFiles"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-files"/></svg>文件传输</div>
           <div class="act" data-todo="观看模式"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg>观看模式</div>
           <div class="act" id="actTerm"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-term"/></svg>终端</div>
           <div class="act" data-todo="端口映射"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-ports"/></svg>端口映射</div>
@@ -328,6 +328,28 @@ window.onkeydown = e => {
   api().sendInput(JSON.stringify(e.key.length===1 ? {t:'type',s:e.key} : {t:'key',k:e.key})).catch(()=>{});
 };
 
+// ---- 文件传输 ----
+const filePicker = document.getElementById('filePicker');
+document.getElementById('actFiles').onclick = () => filePicker.click();
+filePicker.onchange = async () => {
+  const f = filePicker.files[0];
+  if(!f || !api()) return;
+  const CHUNK = 48 * 1024;
+  toast('开始发送：' + f.name);
+  await api().fileBegin({ name: f.name });
+  let sent = 0;
+  while(sent < f.size){
+    const buf = await f.slice(sent, sent + CHUNK).arrayBuffer();
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+    await api().fileChunk({ d: b64 });
+    sent += CHUNK;
+    if(Math.random() < 0.3) toast('发送中 ' + Math.min(100, Math.round(sent / f.size * 100)) + '%');
+  }
+  await api().fileEnd();
+  toast('已发送：' + f.name);
+  filePicker.value = '';
+};
+
 // ---- 远程终端 ----
 let termOpened = false, termTimer = null, lastTerm = '';
 const termPanel = document.getElementById('termPanel');
@@ -383,5 +405,6 @@ loadThumb();
   <pre class="term-out" id="termOut"></pre>
   <input class="term-in" id="termInput" placeholder="输入命令后回车（exit 退出）" autocomplete="off">
 </div>
+<input type="file" id="filePicker" style="display:none">
 </body>
 </html>
