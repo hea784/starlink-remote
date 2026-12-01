@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>星联远程</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="assets/icon_64.png">
+</head>
+<body>
+<!-- 线性图标系统 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2 4 6.5v7L12 22l8-8.5v-7L12 2Z"/><path d="M4 6.5 12 11l8-4.5M12 11v11"/></symbol>
+  <symbol id="i-cast" viewBox="0 0 24 24"><path d="M3 17a4 4 0 0 1 4 4M3 13a8 8 0 0 1 8 8M3 9a12 12 0 0 1 12 12"/><path d="M4 5h16a1 1 0 0 1 1 1v12h-6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3 3 0 0 1 0 6M17 14a6 6 0 0 1 4 6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-4l-.3 2a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6 9.4a7 7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2h4l.3-2a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></symbol>
+  <symbol id="i-files" viewBox="0 0 24 24"><path d="M8 3h8l4 4v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M16 3v4h4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-ports" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M9 12h6"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-snap" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.3 6.3a9 9 0 1 0 11.4 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1"/></symbol>
+</svg>
+
+<div class="titlebar">
+  <div class="logo"><img class="mark" src="assets/icon_64.png" alt="">星联远程</div>
+  <div class="title-actions">
+    <div class="win-ctrl">
+      <span id="winMin" role="button" tabindex="0" aria-label="最小化" title="最小化"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-min"/></svg></span><span id="winMax" role="button" tabindex="0" aria-label="最大化" title="最大化"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-max"/></svg></span><span class="close" id="winClose" role="button" tabindex="0" aria-label="关闭" title="关闭"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></span>
+    </div>
+  </div>
+</div>
+
+<div class="main">
+  <aside class="sidebar">
+    <div class="nav-group">
+      <div class="nav-item" data-page="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-device"/></svg>我的设备<span class="arrow">⌃</span></div>
+      <div class="nav-dev active" data-page="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-device"/></svg>PC-20230622M...</div>
+      <div class="nav-dev" data-page="home" data-todo="全部设备列表（当前仅本机设备）"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>全部设备</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-item" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-users"/></svg>远程协助<span class="arrow">⌃</span></div>
+      <div class="nav-dev" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-link"/></svg>开始协助</div>
+      <div class="nav-dev" data-page="assist"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-star"/></svg>收藏设备</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="nav-item setting" data-page="settings"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg>设置</div>
+  </aside>
+
+  <section class="content">
+    <!-- 设备主页 -->
+    <div class="page show" id="page-home">
+      <div class="dev-head">
+        <span class="dev-status">离线</span>
+        <span class="dev-name">PC-20230622MGRZ</span>
+        <span class="dev-more">⋮</span>
+      </div>
+      <div class="dev-card">
+        <img class="dev-shot" id="devShot" alt="设备桌面" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='675'%3E%3Crect width='1200' height='675' fill='%231b1d24'/%3E%3C/svg%3E">
+        <div class="dev-actions">
+          <div class="act" id="actFiles"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-files"/></svg>文件传输</div>
+          <div class="act" data-todo="观看模式"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg>观看模式</div>
+          <div class="act" id="actTerm"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-term"/></svg>终端</div>
+          <div class="act" data-todo="端口映射"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-ports"/></svg>端口映射</div>
+          <div class="act" data-todo="应用管理"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-apps"/></svg>应用</div>
+        </div>
+      </div>
+      <div class="section-title">快速启动</div>
+      <div class="quick-add" data-todo="快速启动（添加常用设备）"><div class="plus"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></div>添加</div>
+    </div>
+
+    <!-- 设置 -->
+    <div class="page" id="page-settings">
+      <h1>设置</h1>
+      <div class="tabs">
+        <div class="tab active">常规</div><div class="tab">安全</div>
+        <div class="tab">键盘</div><div class="tab">网络</div>
+      </div>
+      <div class="set-group" id="setList"></div>
+    </div>
+
+    <!-- 远程协助 -->
+    <div class="page" id="page-assist">
+      <div class="assist-card">
+        <div class="card-title">本设备</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <span>允许他人远程协助</span><div class="toggle on" data-key="allow"></div>
+        </div>
+        <div class="card-row">
+          <div class="field">
+            <div class="label">本设备ID</div>
+            <div class="device-id" id="myId">—</div>
+          </div>
+          <div class="field">
+            <div class="label">验证方式：<select id="verifyMode" aria-label="验证方式"><option>仅使用临时验证码</option><option>使用临时验证码或密码</option></select></div>
+            <div class="verify" id="myCode" style="font-size:14px;color:#555;margin-top:6px">—</div>
+          </div>
+          <svg class="ic" style="width:20px;height:20px"><use href="#i-shield"/></svg><svg class="ic" style="width:20px;height:20px"><use href="#i-gear"/></svg>
+          <button class="btn" id="btnCopy"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><span id="copyLabel">复制并分享</span></button>
+        </div>
+      </div>
+      <div class="assist-card">
+        <div class="card-title">远控伙伴设备</div>
+        <div class="hint" style="margin-top:0;margin-bottom:18px">通过其他设备的【设备ID】及【设备验证码】启动远程控制</div>
+        <div class="card-row">
+          <input class="input" id="inId" placeholder="请输入设备ID" aria-label="伙伴设备ID">
+          <input class="input" id="inCode" placeholder="验证码" aria-label="设备验证码" style="width:140px;margin:0 10px">
+          <button class="btn primary" id="btnConnect">连接</button>
+        </div>
+        <div class="hint" id="assistHint">在线设备：<span id="peerList">—</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 远程桌面窗口 -->
+<div class="remote-win" id="remoteWin">
+  <div class="remote-bar">
+    <span class="title" id="remoteTitle">远程桌面</span><span id="fpsBadge" class="fps-badge">0 FPS</span>
+    <span class="spacer"></span>
+    <button id="btnWatch">观看模式</button>
+    <button id="btnClipGet">读取剪贴板</button>
+    <button id="btnClipSend">发送剪贴板</button>
+    <button id="btnSnap"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-snap"/></svg>截图</button>
+    <button id="btnDisconnect"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-power"/></svg>断开连接</button>
+  </div>
+  <div class="remote-screen" id="remoteScreen">
+    <div class="remote-tip" id="remoteTip">正在建立 P2P 直连…</div>
+    <img id="remoteImg" alt="远程桌面画面" style="display:none" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='675'%3E%3Crect width='1200' height='675' fill='%231b1d24'/%3E%3C/svg%3E">
+  </div>
+</div>
+
+<script>
+
+// ---- 提示与未实现入口 ----
+let toastTimer = null;
+function toast(msg){
+  const el = document.getElementById('toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('show'), 1800);
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-todo]');
+  if(t){ e.preventDefault(); e.stopPropagation(); toast(t.getAttribute('data-todo') + '：当前版本暂未实现'); }
+}, true);
+
+// 截图（已实现）
+document.addEventListener('DOMContentLoaded', () => {
+  const snap = document.getElementById('btnSnap');
+  if(snap) snap.onclick = () => {
+    if(!api() || !api().snap){ toast('截图不可用'); return; }
+    api().snap().then(p => toast(p && p.startsWith('ERR') ? ('截图失败：' + p.slice(4)) : ('已保存：' + p))).catch(()=>toast('截图失败'));
+  };
+});
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+function api(){ return window.pywebview && window.pywebview.api; }
+
+// 导航
+$$('.nav-item,.nav-dev').forEach(el => el.onclick = () => {
+  const p = el.dataset.page;
+  $$('.page').forEach(x => x.classList.toggle('show', x.id === 'page-' + p));
+  $$('.nav-item,.nav-dev').forEach(x => x.classList.remove('active'));
+  el.classList.add('active');
+  if (p === 'assist') refreshState();
+});
+
+// 设置页数据（无会员项）
+const settings = [
+  ['开机自动启动','', 'off'],
+  ['允许通过远程开机启动','协助配置本设备进行远程开机','off'],
+  ['防止电脑休眠','休眠将导致电脑无法远程控制（强烈推荐开启）','on'],
+  ['自动更新','开启后会在电脑闲时自动更新，避免打扰（电脑休眠时无法更新）','off'],
+  ['被控时拖拽文件显示发送浮窗','开启后，可在被控时向主控端发送文件','on'],
+  ['远程协助剪贴板识别','开启后，可检测剪贴板中邀请协助的信息','on'],
+];
+$('#setList').innerHTML = settings.map(s => `<div class="set-row">
+  <div class="info"><div class="t">${s[0]}</div><div class="d">${s[1]}</div></div>
+  <div class="state">${s[2]==='on'?'开':'关'}</div>
+  <div class="toggle ${s[2]}" role="switch" tabindex="0" aria-checked="${s[2]==='on'}" aria-label="${s[0]}" data-key="${s[0]}" onclick="toggleSwitch(this);this.previousElementSibling.textContent=this.classList.contains('on')?'开':'关';localStorage.setItem('set:'+this.dataset.key,this.classList.contains('on')?'1':'0')"></div>
+</div>`).join('');
+function toggleSwitch(el){ el.classList.toggle('on'); el.setAttribute('aria-checked', el.classList.contains('on')); }
+// 恢复本地设置
+setTimeout(()=>{ document.querySelectorAll('.toggle[data-key]').forEach(t=>{
+  const v = localStorage.getItem('set:'+t.dataset.key);
+  if(v !== null){ t.classList.toggle('on', v === '1'); t.setAttribute('aria-checked', v === '1'); t.previousElementSibling.textContent = v === '1' ? '开' : '关'; }
+}); }, 0);
+
+// 设置页 tab 切换
+$$('.tab').forEach((t,i) => t.onclick = () => {
+  $$('.tab').forEach(x=>x.classList.remove('active')); t.classList.add('active');
+  if(i !== 0){ toast('安全 / 键盘 / 网络设置：当前版本暂未实现'); return; }
+  $('#setList').style.opacity = '1';
+});
+
+window.__onState = refreshState;
+window.__onFrame = () => {};
+
+const defaultHint = () => {
+  const n = STATE_CACHE.peers && STATE_CACHE.peers.length;
+  return '在线设备：' + (n ? STATE_CACHE.peers.map(p=>p.device_id).join(', ') : '暂无其他在线设备');
+};
+let STATE_CACHE = { peers: [] };
+let fpsCount = 0;
+setInterval(() => {
+  const el = document.getElementById('fpsBadge');
+  if (el) el.textContent = fpsCount + ' FPS';
+  fpsCount = 0;
+}, 1000);
+
+function refreshState(){
+  if(!api()) return;
+  api().getState().then(s => {
+    STATE_CACHE = s;
+    $('#myId').textContent = s.device_id;
+    $('#myCode').textContent = s.code;
+    $('#peerList').textContent = s.peers.length ? s.peers.map(p=>p.device_id).join(', ') : '暂无其他在线设备';
+    if(s.status === 'connected') openRemote(s);
+    // M4: 每次先重置 hint，再按状态覆盖
+    if(s.status && s.status.indexOf('fail:') === 0) $('#assistHint').textContent = '连接失败：' + s.status.slice(5);
+    else if(s.status === 'idle' || s.status === 'connected') $('#assistHint').textContent = defaultHint();
+  }).catch(()=>{});
+}
+setInterval(refreshState, 1500);
+
+$('#btnCopy').onclick = () => {
+  if(!api()) return;
+  api().getState().then(s => {
+    navigator.clipboard && navigator.clipboard.writeText('设备ID：' + s.device_id + '  验证码：' + s.code);
+    $('#copyLabel').textContent = '已复制';
+    setTimeout(()=>$('#copyLabel').textContent='复制并分享', 1500);
+  }).catch(()=>{});
+};
+
+$('#btnConnect').onclick = () => {
+  if(!api()) return;
+  const id = $('#inId').value.trim(), code = $('#inCode').value.trim();
+  if(!id || !code){ $('#assistHint').textContent = '请输入设备ID与验证码'; return; }
+  $('#btnConnect').classList.add('disabled'); $('#btnConnect').textContent = '呼叫中…';
+  api().call(id, code);
+  $('#assistHint').textContent = '正在呼叫 ' + id + ' …';
+  setTimeout(()=>{ $('#btnConnect').classList.remove('disabled'); $('#btnConnect').textContent='连接'; }, 3000);
+};
+
+function openRemote(s){
+  $('#remoteWin').classList.add('show');
+  $('#remoteTitle').textContent = '远程桌面 · ' + (s.device_id || '设备');
+  $('#remoteTip').style.display = 'block';
+  $('#remoteImg').style.display = 'none';
+  $('#remoteTip').textContent = '正在建立 P2P 直连…';
+}
+$('#btnDisconnect').onclick = () => { if(api()) api().hangup(); $('#remoteWin').classList.remove('show'); };
+
+// 接收 P2P 画面帧（唯一 pollFrame 消费者，避免缩略图偷帧）
+setInterval(() => {
+  if(!api() || !$('#remoteWin').classList.contains('show')) return;
+  api().pollFrame().then(f => {
+    if(f){ $('#remoteImg').src = 'data:image/jpeg;base64,' + f;
+      $('#remoteImg').style.display='block'; $('#remoteTip').style.display='none'; fpsCount++; }
+  }).catch(()=>{});
+}, 7);
+
+// 键鼠注入：统一坐标换算，mousemove 复用 send
+const img = $('#remoteImg');
+let watchOnly = false;
+const btnWatch = document.getElementById('btnWatch');
+if (btnWatch) btnWatch.onclick = () => {
+  watchOnly = !watchOnly;
+  btnWatch.classList.toggle('on', watchOnly);
+  btnWatch.textContent = watchOnly ? '观看中' : '观看模式';
+  toast(watchOnly ? '已进入观看模式（不发送键鼠）' : '已退出观看模式');
+};
+const btnClipGet = document.getElementById('btnClipGet');
+if (btnClipGet) btnClipGet.onclick = () => {
+  if(!api()) return;
+  api().requestClip();
+  setTimeout(() => api().getClip().then(t => {
+    if(t){ navigator.clipboard && navigator.clipboard.writeText(t).catch(()=>{}); toast('已获取远端剪贴板（已尝试复制到本机）'); }
+    else toast('远端剪贴板为空');
+  }).catch(()=>{}), 500);
+};
+const btnClipSend = document.getElementById('btnClipSend');
+if (btnClipSend) btnClipSend.onclick = async () => {
+  if(!api()) return;
+  try {
+    const t = await navigator.clipboard.readText();
+    api().sendClip(t);
+    toast('已发送本机剪贴板到远端');
+  } catch(e) { toast('无法读取本机剪贴板（需要剪贴板权限）'); }
+};
+function pos(e){
+  const r = img.getBoundingClientRect();
+  return { x: Math.round((e.clientX-r.left)/r.width*img.naturalWidth),
+           y: Math.round((e.clientY-r.top)/r.height*img.naturalHeight) };
+}
+function send(e){
+  if(!api() || img.style.display==='none' || watchOnly) return;
+  const p = pos(e);
+  api().sendInput(JSON.stringify({t:'move',x:p.x,y:p.y})).catch(()=>{});
+}
+img.onmousemove = send;
+img.onclick = e => { if(!api() || img.style.display==='none' || watchOnly) return;
+  const p = pos(e);
+  api().sendInput(JSON.stringify({t:'click',x:p.x,y:p.y,b:'left'})).catch(()=>{}); };
+img.oncontextmenu = e => { e.preventDefault(); if(api() && !watchOnly) api().sendInput(JSON.stringify({t:'click',b:'right'})).catch(()=>{}); };
+window.onkeydown = e => {
+  if(!$('#remoteWin').classList.contains('show') || !api() || watchOnly) return;
+  api().sendInput(JSON.stringify(e.key.length===1 ? {t:'type',s:e.key} : {t:'key',k:e.key})).catch(()=>{});
+};
+
+// ---- 文件传输 ----
+const filePicker = document.getElementById('filePicker');
+document.getElementById('actFiles').onclick = () => filePicker.click();
+filePicker.onchange = async () => {
+  const f = filePicker.files[0];
+  if(!f || !api()) return;
+  const CHUNK = 48 * 1024;
+  toast('开始发送：' + f.name);
+  await api().fileBegin({ name: f.name });
+  let sent = 0;
+  while(sent < f.size){
+    const buf = await f.slice(sent, sent + CHUNK).arrayBuffer();
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+    await api().fileChunk({ d: b64 });
+    sent += CHUNK;
+    if(Math.random() < 0.3) toast('发送中 ' + Math.min(100, Math.round(sent / f.size * 100)) + '%');
+  }
+  await api().fileEnd();
+  toast('已发送：' + f.name);
+  filePicker.value = '';
+};
+
+// ---- 远程终端 ----
+let termOpened = false, termTimer = null, lastTerm = '';
+const termPanel = document.getElementById('termPanel');
+const termOut = document.getElementById('termOut');
+const termInput = document.getElementById('termInput');
+async function openTerminal(){
+  termPanel.classList.add('show');
+  if(!termOpened){ termOpened = true; if(api()) await api().termOpen(); }
+  if(!termTimer) termTimer = setInterval(async () => {
+    if(!api() || !termOpened) return;
+    const t = await api().getTerm();
+    if(t !== lastTerm){ lastTerm = t; termOut.textContent = t; termOut.scrollTop = termOut.scrollHeight; }
+  }, 400);
+  termInput.focus();
+}
+document.getElementById('actTerm').onclick = openTerminal;
+document.getElementById('termClose').onclick = () => {
+  termPanel.classList.remove('show');
+  if(api()) api().termClose();
+  termOpened = false; lastTerm = ''; termOut.textContent = '';
+};
+termInput.addEventListener('keydown', async e => {
+  if(e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = termInput.value + '\r\n';
+  termInput.value = '';
+  if(api()) await api().termIn(v);
+});
+
+// 无边框窗口控制（wry IPC）
+const ipcWin = (msg) => { try { window.ipc && window.ipc.postMessage(msg); } catch(e) {} };
+document.querySelector('.titlebar')?.addEventListener('mousedown', e => {
+  if(e.target.closest('.win-ctrl')) return;
+  if(e.button === 0) ipcWin('drag');
+});
+// 窗口控制
+$('#winMin').onclick = () => { if(window.ipc){ ipcWin('min'); } else if(api() && api().minimize) api().minimize(); };
+$('#winClose').onclick = () => { if(api() && api().closeApp) api().closeApp(); else window.close(); };
+$('#winMax').onclick = () => { if(window.ipc){ ipcWin('max'); } else if(api() && api().toggleMaximize) api().toggleMaximize(); };
+['winMin','winMax','winClose'].forEach(id => $('#'+id).onkeydown = e => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); $('#'+id).click(); }});
+
+// 设备缩略图：被控电脑桌面壁纸；只抓一次本机画面，避免每秒截图（H2）
+let localShotDone = false;
+function loadThumb(){
+  if(!api() || localShotDone) return;
+  api().localShot().then(l => { if(l){ $('#devShot').src='data:image/jpeg;base64,'+l; localShotDone=true; } }).catch(()=>{});
+}
+loadThumb();
+</script>
+<div id="toast" class="toast"></div>
+<div class="term-panel" id="termPanel">
+  <div class="term-head"><span>终端 · 被控端</span><span class="term-close" id="termClose">✕</span></div>
+  <pre class="term-out" id="termOut"></pre>
+  <input class="term-in" id="termInput" placeholder="输入命令后回车（exit 退出）" autocomplete="off">
+</div>
+<input type="file" id="filePicker" style="display:none">
+</body>
+</html>

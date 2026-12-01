@@ -1,5 +1,3 @@
-#![windows_subsystem = "windows"]
-
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::header;
@@ -37,8 +35,7 @@ fn env_or(k: &str, d: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| d.to_string())
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+pub async fn run() -> anyhow::Result<()> {
     let ui_dir = std::env::var("UI_DIR").unwrap_or_else(|_| "ui".into());
     let port: u16 = env_or("UI_PORT", "8800").parse().unwrap_or(8800);
     let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
@@ -111,19 +108,20 @@ async fn main() -> anyhow::Result<()> {
         .route("/*path", get(static_file))
         .with_state((st.clone(), ui_dir.clone()));
 
-    // 内置信令：若 8765 未监听，自动拉起同目录 starlink-hub.exe（双击 exe 即可用，无需 cmd）
+    // 单一客户端：同一个 exe 以 --hub / --agent 角色拉起后台进程
     {
         use std::net::TcpStream;
+        let exe = std::env::current_exe().ok();
         if TcpStream::connect("127.0.0.1:8765").is_err() {
-            let exe = std::env::current_exe().ok();
-            if let Some(dir) = exe.as_ref().and_then(|p| p.parent()) {
-                let hub = dir.join("starlink-hub.exe");
-                if hub.exists() {
-                    let _ = std::process::Command::new(&hub).spawn();
-                    std::thread::sleep(Duration::from_millis(900));
-                    println!("[ctl] embedded hub started");
-                }
+            if let Some(p) = &exe {
+                let _ = std::process::Command::new(p).arg("--hub").spawn();
+                std::thread::sleep(Duration::from_millis(900));
+                println!("[ctl] embedded hub started");
             }
+        }
+        if let Some(p) = &exe {
+            let _ = std::process::Command::new(p).arg("--agent").spawn();
+            println!("[ctl] embedded agent started");
         }
     }
 

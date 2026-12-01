@@ -20,14 +20,9 @@ anyhow = "1"
 wry = "0.47"
 tao = "0.30"
 
-[[bin]]
-name = "starlink-hub"
-path = "src/bin/hub.rs"
+
+
 
 [[bin]]
-name = "starlink-agent"
-path = "src/bin/agent.rs"
-
-[[bin]]
-name = "starlink-controller"
-path = "src/bin/controller.rs"
+name = "StarlinkRemote"
+path = "src/bin/starlink.rs"

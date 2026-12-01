@@ -169,8 +169,7 @@ async fn udp_echo() {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+pub async fn run() -> anyhow::Result<()> {
     let addr: SocketAddr = std::env::var("HUB_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:8765".into())
         .parse()?;

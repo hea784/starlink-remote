@@ -1,5 +1,3 @@
-#![windows_subsystem = "windows"]
-
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -15,10 +13,7 @@ fn env_or(k: &str, d: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| d.to_string())
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let device_id = std::env::args().nth(1).unwrap_or_else(|| "DEMO-PC".into());
-    let code = std::env::args().nth(2).unwrap_or_else(|| "123456".into());
+pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
     let advertise = std::env::var("P2P_ADVERTISE_IP").ok();
     let fps: f64 = env_or("REMOTE_FPS", "144").parse().unwrap_or(144.0);

@@ -186,6 +186,17 @@ adb shell am start -n com.starlink.remote/.MainActivity
 3. Windows 防火墙放行 StarlinkRemote / StarlinkAgent（UDP 8765 与随机端口）
 4. 看代理端日志是否出现 `first frame`
 
+## 单一客户端（v1.2.0）
+
+Windows 端只有 **一个 `StarlinkRemote.exe`**，双击即可：
+
+- 自动以 `--hub` 角色启动内置信令（UDP echo + WS）
+- 自动以 `--agent` 角色注册本机为被控端（默认设备号 `THIS-PC / 123456`）
+- 主进程打开无边框内嵌 WebView2 窗口作为控制端
+- 不依赖 cmd、不弹控制台、不需要安装 Python
+
+`--hub` / `--agent` 是同一个 exe 的内置角色参数，用户无需手动使用。
+
 ## Rust 重写版（v1.1.0）
 
 `rust/` 是完整的 Rust 实现，不依赖 Python / 浏览器：
