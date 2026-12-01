@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(windows)]
+pub mod native_h264;
+
 pub const MTU: usize = 1400;
 pub const HDR: usize = 13;
 

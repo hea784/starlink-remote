@@ -44,9 +44,38 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
     {
         let node = node.clone();
         let cfg = cfg.clone();
-        // 编码后端：REMOTE_CODEC=h264 走 NVENC（带宽约 1/10，144FPS 可行）；否则 MJPEG
+        // 编码后端：REMOTE_CODEC=h264-native 走 DXGI+NVENC 直连（无 hwdownload）；
+        // h264 走 ffmpeg NVENC；否则 MJPEG
         std::thread::spawn(move || {
-            if std::env::var("REMOTE_CODEC").unwrap_or_default() == "h264" {
+            let codec = std::env::var("REMOTE_CODEC").unwrap_or_default();
+            if codec == "h264-native" {
+                let c0 = *cfg.lock().unwrap();
+                let target_fps = c0.fps.clamp(1.0, 240.0);
+                let qp: u32 = std::env::var("REMOTE_QP")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(26);
+                let rc = std::env::var("REMOTE_RC").unwrap_or_else(|_| "constqp".to_string());
+                #[cfg(windows)]
+                {
+                    if let Err(e) = starlink_rs::native_h264::run_stream(
+                        node.clone(),
+                        c0.monitor,
+                        target_fps,
+                        qp,
+                        &rc,
+                    ) {
+                        eprintln!("[agent] h264-native failed: {e:#}");
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (target_fps, qp, rc);
+                    eprintln!("[agent] h264-native 仅支持 Windows");
+                }
+                return;
+            }
+            if codec == "h264" {
                 let c0 = *cfg.lock().unwrap();
                 let target_fps = c0.fps.clamp(1.0, 144.0);
                 let width = ((1920.0 * c0.scale) as u32).max(320);
