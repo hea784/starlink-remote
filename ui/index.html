@@ -357,10 +357,16 @@ termInput.addEventListener('keydown', async e => {
   if(api()) await api().termIn(v);
 });
 
+// 无边框窗口控制（wry IPC）
+const ipcWin = (msg) => { try { window.ipc && window.ipc.postMessage(msg); } catch(e) {} };
+document.querySelector('.titlebar')?.addEventListener('mousedown', e => {
+  if(e.target.closest('.win-ctrl')) return;
+  if(e.button === 0) ipcWin('drag');
+});
 // 窗口控制
-$('#winMin').onclick = () => window.pywebview && api() && api().minimize && api().minimize();
-$('#winClose').onclick = () => window.close();
-$('#winMax').onclick = () => window.pywebview && api() && api().toggleMaximize && api().toggleMaximize();
+$('#winMin').onclick = () => { if(window.ipc){ ipcWin('min'); } else if(api() && api().minimize) api().minimize(); };
+$('#winClose').onclick = () => { if(api() && api().closeApp) api().closeApp(); else window.close(); };
+$('#winMax').onclick = () => { if(window.ipc){ ipcWin('max'); } else if(api() && api().toggleMaximize) api().toggleMaximize(); };
 ['winMin','winMax','winClose'].forEach(id => $('#'+id).onkeydown = e => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); $('#'+id).click(); }});
 
 // 设备缩略图：被控电脑桌面壁纸；只抓一次本机画面，避免每秒截图（H2）

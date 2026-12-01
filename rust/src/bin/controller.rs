@@ -15,6 +15,9 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message as TMsg;
 
+#[derive(Debug)]
+enum UserEvent { Minimize, Maximize, Close }
+
 struct St {
     node: Arc<Node>,
     status: Mutex<String>,
@@ -23,6 +26,7 @@ struct St {
     last: Mutex<Option<Vec<u8>>>,
     clip: Mutex<String>,
     term: Mutex<String>,
+    proxy: tao::event_loop::EventLoopProxy<UserEvent>,
     my_id: String,
     my_code: String,
 }
@@ -39,6 +43,8 @@ async fn main() -> anyhow::Result<()> {
     let port: u16 = env_or("UI_PORT", "8800").parse().unwrap_or(8800);
     let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
 
+    let event_loop = tao::event_loop::EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let node = Arc::new(Node::new()?);
     let st = Arc::new(St {
         node: node.clone(),
@@ -48,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
         last: Mutex::new(None),
         clip: Mutex::new(String::new()),
         term: Mutex::new(String::new()),
+        proxy: proxy.clone(),
         my_id: env_or("DEVICE_ID", "LOCAL-PC"),
         my_code: env_or("DEVICE_CODE", "123456"),
     });
@@ -104,6 +111,22 @@ async fn main() -> anyhow::Result<()> {
         .route("/*path", get(static_file))
         .with_state((st.clone(), ui_dir.clone()));
 
+    // 内置信令：若 8765 未监听，自动拉起同目录 starlink-hub.exe（双击 exe 即可用，无需 cmd）
+    {
+        use std::net::TcpStream;
+        if TcpStream::connect("127.0.0.1:8765").is_err() {
+            let exe = std::env::current_exe().ok();
+            if let Some(dir) = exe.as_ref().and_then(|p| p.parent()) {
+                let hub = dir.join("starlink-hub.exe");
+                if hub.exists() {
+                    let _ = std::process::Command::new(&hub).spawn();
+                    std::thread::sleep(Duration::from_millis(900));
+                    println!("[ctl] embedded hub started");
+                }
+            }
+        }
+    }
+
     let addr = format!("127.0.0.1:{port}");
     let url = format!("http://{addr}");
     // 本地服务在后台线程，主线程跑内嵌 WebView2 窗口（不是浏览器）
@@ -117,11 +140,11 @@ async fn main() -> anyhow::Result<()> {
     std::thread::sleep(Duration::from_millis(700));
 
     use tao::dpi::LogicalSize;
-    use tao::event_loop::{ControlFlow, EventLoop};
+    use tao::event_loop::ControlFlow;
     use tao::window::WindowBuilder;
-    let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
         .with_title("星联远程")
+        .with_decorations(false)
         .with_inner_size(LogicalSize::new(1150.0, 850.0))
         .with_min_inner_size(LogicalSize::new(900.0, 640.0))
         .build(&event_loop)?;
@@ -129,8 +152,17 @@ async fn main() -> anyhow::Result<()> {
         .with_url(&url)
         .with_devtools(false)
         .build(&window)?;
-    event_loop.run(move |_event, _, control_flow| {
+    event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
+        match event {
+            tao::event::Event::UserEvent(UserEvent::Minimize) => window.set_minimized(true),
+            tao::event::Event::UserEvent(UserEvent::Maximize) => {
+                let now = window.is_maximized();
+                window.set_maximized(!now);
+            }
+            tao::event::Event::UserEvent(UserEvent::Close) => *control_flow = ControlFlow::Exit,
+            _ => {}
+        }
     });
 }
 
@@ -321,7 +353,9 @@ async fn dispatch(st: &S, m: &str, p: Value) -> Value {
             json!(true)
         }
         "getTerm" => json!(*st.term.lock().await),
-        "minimize" | "toggleMaximize" => json!(true),
+        "minimize" => { let _ = st.proxy.send_event(UserEvent::Minimize); json!(true) }
+        "toggleMaximize" => { let _ = st.proxy.send_event(UserEvent::Maximize); json!(true) }
+        "closeApp" => { let _ = st.proxy.send_event(UserEvent::Close); json!(true) }
         _ => json!(null),
     }
 }

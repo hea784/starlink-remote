@@ -15,7 +15,7 @@ img.mark{ width:24px; height:24px; border-radius:7px; display:block;
   box-shadow:0 3px 10px rgba(58,122,254,.28); }
 
 /* 顶栏 */
-.titlebar{ height:52px; display:flex; align-items:center; padding:0 18px;
+.titlebar{ -webkit-app-region:drag;  height:52px; display:flex; align-items:center; padding:0 18px;
   background:transparent; position:relative; }
 .logo{ display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
 .logo .mark{ width:20px; height:20px; background:linear-gradient(135deg,#3a7afe,#7b5cff);
@@ -151,7 +151,7 @@ h1{ font-size:26px; margin-bottom:20px; }
 }
 
 /* ===== 视觉精修 ===== */
-.titlebar{ background:linear-gradient(180deg,#ffffff 0%,#fbfcfe 100%); border-bottom:1px solid rgba(236,238,241,.7); }
+.titlebar{ -webkit-app-region:drag;  background:linear-gradient(180deg,#ffffff 0%,#fbfcfe 100%); border-bottom:1px solid rgba(236,238,241,.7); }
 .logo svg.mark{ filter:drop-shadow(0 2px 6px rgba(58,122,254,.25)); }
 .sidebar{ background:linear-gradient(180deg,#f7f8fb 0%,#f3f5f9 100%); }
 .nav-item,.nav-dev{ transition:background .18s ease,color .18s ease,transform .18s ease; }
@@ -203,3 +203,5 @@ h1{ font-size:26px; margin-bottom:20px; }
   line-height:1.5; font-family:Consolas,"Cascadia Mono",monospace; white-space:pre-wrap; word-break:break-all; }
 .term-in{ height:38px; background:#141a22; border:none; border-top:1px solid #1f2530; color:#dfe7f3;
   padding:0 14px; font-size:12.5px; outline:none; font-family:Consolas,"Cascadia Mono",monospace; }
+
+.win-ctrl span,.title-actions{ -webkit-app-region:no-drag; }
