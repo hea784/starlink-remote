@@ -34,8 +34,17 @@ def _frame(data):
 
 
 def _ctrl(action):
-    STATE["status"] = action
-    _notify()
+    """CTRL 通道：接收被控端剪贴板内容。"""
+    import json
+    try:
+        m = json.loads(action)
+    except Exception:
+        STATE["status"] = action
+        _notify()
+        return
+    if m.get("a") == "clip_data":
+        STATE["clip"] = m.get("s", "")
+        _notify()
 
 
 NODE.on_frame = _frame
@@ -125,6 +134,20 @@ class Api:
         f = STATE["last_frame"]
         STATE["last_frame"] = None
         return f
+
+    def requestClip(self):
+        """请求被控端剪贴板。"""
+        NODE.send_ctrl('{"a":"clip_req"}')
+        return True
+
+    def getClip(self):
+        return STATE.get("clip", "")
+
+    def sendClip(self, text):
+        """把本机剪贴板文本发到被控端。"""
+        import json
+        NODE.send_ctrl(json.dumps({"a": "clip_set", "s": text}))
+        return True
 
     def snap(self):
         """保存当前远端画面（无连接则保存本机桌面）到图片目录。"""

@@ -75,7 +75,7 @@
         <div class="dev-actions">
           <div class="act" data-todo="文件传输"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-files"/></svg>文件传输</div>
           <div class="act" data-todo="观看模式"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg>观看模式</div>
-          <div class="act" data-todo="远程终端"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-term"/></svg>终端</div>
+          <div class="act" id="actTerm"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-term"/></svg>终端</div>
           <div class="act" data-todo="端口映射"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-ports"/></svg>端口映射</div>
           <div class="act" data-todo="应用管理"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-apps"/></svg>应用</div>
         </div>
@@ -133,6 +133,9 @@
   <div class="remote-bar">
     <span class="title" id="remoteTitle">远程桌面</span><span id="fpsBadge" class="fps-badge">0 FPS</span>
     <span class="spacer"></span>
+    <button id="btnWatch">观看模式</button>
+    <button id="btnClipGet">读取剪贴板</button>
+    <button id="btnClipSend">发送剪贴板</button>
     <button id="btnSnap"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-snap"/></svg>截图</button>
     <button id="btnDisconnect"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-power"/></svg>断开连接</button>
   </div>
@@ -279,25 +282,80 @@ setInterval(() => {
 
 // 键鼠注入：统一坐标换算，mousemove 复用 send
 const img = $('#remoteImg');
+let watchOnly = false;
+const btnWatch = document.getElementById('btnWatch');
+if (btnWatch) btnWatch.onclick = () => {
+  watchOnly = !watchOnly;
+  btnWatch.classList.toggle('on', watchOnly);
+  btnWatch.textContent = watchOnly ? '观看中' : '观看模式';
+  toast(watchOnly ? '已进入观看模式（不发送键鼠）' : '已退出观看模式');
+};
+const btnClipGet = document.getElementById('btnClipGet');
+if (btnClipGet) btnClipGet.onclick = () => {
+  if(!api()) return;
+  api().requestClip();
+  setTimeout(() => api().getClip().then(t => {
+    if(t){ navigator.clipboard && navigator.clipboard.writeText(t).catch(()=>{}); toast('已获取远端剪贴板（已尝试复制到本机）'); }
+    else toast('远端剪贴板为空');
+  }).catch(()=>{}), 500);
+};
+const btnClipSend = document.getElementById('btnClipSend');
+if (btnClipSend) btnClipSend.onclick = async () => {
+  if(!api()) return;
+  try {
+    const t = await navigator.clipboard.readText();
+    api().sendClip(t);
+    toast('已发送本机剪贴板到远端');
+  } catch(e) { toast('无法读取本机剪贴板（需要剪贴板权限）'); }
+};
 function pos(e){
   const r = img.getBoundingClientRect();
   return { x: Math.round((e.clientX-r.left)/r.width*img.naturalWidth),
            y: Math.round((e.clientY-r.top)/r.height*img.naturalHeight) };
 }
 function send(e){
-  if(!api() || img.style.display==='none') return;
+  if(!api() || img.style.display==='none' || watchOnly) return;
   const p = pos(e);
   api().sendInput(JSON.stringify({t:'move',x:p.x,y:p.y})).catch(()=>{});
 }
 img.onmousemove = send;
-img.onclick = e => { if(!api() || img.style.display==='none') return;
+img.onclick = e => { if(!api() || img.style.display==='none' || watchOnly) return;
   const p = pos(e);
   api().sendInput(JSON.stringify({t:'click',x:p.x,y:p.y,b:'left'})).catch(()=>{}); };
-img.oncontextmenu = e => { e.preventDefault(); if(api()) api().sendInput(JSON.stringify({t:'click',b:'right'})).catch(()=>{}); };
+img.oncontextmenu = e => { e.preventDefault(); if(api() && !watchOnly) api().sendInput(JSON.stringify({t:'click',b:'right'})).catch(()=>{}); };
 window.onkeydown = e => {
-  if(!$('#remoteWin').classList.contains('show') || !api()) return;
+  if(!$('#remoteWin').classList.contains('show') || !api() || watchOnly) return;
   api().sendInput(JSON.stringify(e.key.length===1 ? {t:'type',s:e.key} : {t:'key',k:e.key})).catch(()=>{});
 };
+
+// ---- 远程终端 ----
+let termOpened = false, termTimer = null, lastTerm = '';
+const termPanel = document.getElementById('termPanel');
+const termOut = document.getElementById('termOut');
+const termInput = document.getElementById('termInput');
+async function openTerminal(){
+  termPanel.classList.add('show');
+  if(!termOpened){ termOpened = true; if(api()) await api().termOpen(); }
+  if(!termTimer) termTimer = setInterval(async () => {
+    if(!api() || !termOpened) return;
+    const t = await api().getTerm();
+    if(t !== lastTerm){ lastTerm = t; termOut.textContent = t; termOut.scrollTop = termOut.scrollHeight; }
+  }, 400);
+  termInput.focus();
+}
+document.getElementById('actTerm').onclick = openTerminal;
+document.getElementById('termClose').onclick = () => {
+  termPanel.classList.remove('show');
+  if(api()) api().termClose();
+  termOpened = false; lastTerm = ''; termOut.textContent = '';
+};
+termInput.addEventListener('keydown', async e => {
+  if(e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = termInput.value + '\r\n';
+  termInput.value = '';
+  if(api()) await api().termIn(v);
+});
 
 // 窗口控制
 $('#winMin').onclick = () => window.pywebview && api() && api().minimize && api().minimize();
@@ -314,5 +372,10 @@ function loadThumb(){
 loadThumb();
 </script>
 <div id="toast" class="toast"></div>
+<div class="term-panel" id="termPanel">
+  <div class="term-head"><span>终端 · 被控端</span><span class="term-close" id="termClose">✕</span></div>
+  <pre class="term-out" id="termOut"></pre>
+  <input class="term-in" id="termInput" placeholder="输入命令后回车（exit 退出）" autocomplete="off">
+</div>
 </body>
 </html>

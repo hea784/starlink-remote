@@ -185,3 +185,37 @@ adb shell am start -n com.starlink.remote/.MainActivity
 2. 手机设置 → 信令服务器 填 `<PC_IP>:8765`
 3. Windows 防火墙放行 StarlinkRemote / StarlinkAgent（UDP 8765 与随机端口）
 4. 看代理端日志是否出现 `first frame`
+
+## Rust 重写版（v1.1.0）
+
+`rust/` 是完整的 Rust 实现，不依赖 Python / 浏览器：
+
+| 组件 | 说明 |
+|---|---|
+| `starlink-hub.exe` | 信令服务器：`/ws` + 同端口 UDP echo（STUN-lite），无控制台窗口 |
+| `starlink-agent.exe` | 被控端：xcap 抓屏 + image JPEG + Windows SendInput 键鼠注入 + 终端管道 + 剪贴板 |
+| `starlink-controller.exe` | 控制端：内嵌 **WebView2 窗口**（wry + tao），自带本地 HTTP/RPC，不打开浏览器、无控制台窗口 |
+| `ui/` | 同一套 HTML/CSS，`ui/bridge.js` 在无 pywebview 时自动切到本地 WebSocket RPC |
+
+### 构建
+```bash
+cd rust
+rustup target add x86_64-pc-windows-msvc
+cargo build --release --target x86_64-pc-windows-msvc
+# 运行前把 WebView2Loader.dll 放到 starlink-controller.exe 同目录
+```
+
+### 运行
+```bash
+starlink-hub.exe                       # 信令
+starlink-agent.exe DEMO-PC 123456      # 被控端（环境变量 REMOTE_FPS/MONITOR/SCALE/QUALITY）
+starlink-controller.exe                # 控制端窗口（内嵌 WebView2）
+```
+
+### 终端（已实现）
+- 控制端 UI 点「终端」打开右侧终端抽屉，实际在被控端启动 `cmd.exe`（UTF-8），命令经 CTRL 通道往返；`exit` 关闭。
+- 启动软件不会出现任何控制台黑框（`#![windows_subsystem = "windows"]`）。
+
+### 与 Python 版关系
+- 协议完全一致（13 字节头、信令消息、CTRL JSON），Android 客户端无需改动即可连 Rust 版；已实测 `first frame 864x486`。
+- Python 版保留作为参考实现，Rust 版是正式交付。

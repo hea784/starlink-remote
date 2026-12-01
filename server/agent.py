@@ -10,6 +10,45 @@ import pyautogui
 from p2p import P2PNode
 from upnp import add_mapping
 
+try:
+    import pyperclip
+except Exception:
+    pyperclip = None
+
+
+def _clip_get():
+    try:
+        return pyperclip.paste() if pyperclip else ""
+    except Exception:
+        return ""
+
+
+def _clip_set(text):
+    try:
+        if pyperclip:
+            pyperclip.copy(text)
+    except Exception:
+        pass
+
+
+def on_ctrl(msg):
+    """CTRL 通道：剪贴板同步（与 UU 的 clipboard 模块对应的最小实现）。"""
+    import json
+    try:
+        m = json.loads(msg)
+    except Exception:
+        return
+    a = m.get("a")
+    if a == "clip_req":
+        node_ref = on_ctrl.node
+        if node_ref:
+            node_ref.send_ctrl(json.dumps({"a": "clip_data", "s": _clip_get()}))
+    elif a == "clip_set":
+        _clip_set(m.get("s", ""))
+
+
+on_ctrl.node = None
+
 SIGNAL = "ws://127.0.0.1:8765/ws"
 
 
@@ -34,7 +73,8 @@ def apply_input(ev):
 async def main():
     device_id = sys.argv[1] if len(sys.argv) > 1 else "DEMO-PC"
     code = sys.argv[2] if len(sys.argv) > 2 else "123456"
-    node = P2PNode()
+    node = P2PNode(on_ctrl=on_ctrl)
+    on_ctrl.node = node
     signal_host = SIGNAL.split("//", 1)[1].split(":", 1)[0]
     threading.Thread(target=lambda: add_mapping(node.ip, node.port, "StarlinkRemote-Agent"), daemon=True).start()
     node.discover_reflexive(signal_host, 8765)

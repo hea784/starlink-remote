@@ -187,3 +187,19 @@ h1{ font-size:26px; margin-bottom:20px; }
   pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:99; max-width:70vw;
   box-shadow:0 8px 24px rgba(16,24,40,.24); }
 .toast.show{ opacity:1; transform:translate(-50%,0); }
+
+.remote-bar button.on{ background:#3a7afe; color:#fff; }
+
+/* 终端抽屉 */
+.term-panel{ position:fixed; right:0; top:0; bottom:0; width:520px; background:#0f1319;
+  border-left:1px solid #1f2530; transform:translateX(100%); transition:transform .22s ease;
+  display:flex; flex-direction:column; z-index:60; box-shadow:-16px 0 40px rgba(0,0,0,.35); }
+.term-panel.show{ transform:translateX(0); }
+.term-head{ height:42px; display:flex; align-items:center; justify-content:space-between;
+  padding:0 14px; color:#c9d3e0; font-size:12.5px; border-bottom:1px solid #1f2530; }
+.term-close{ cursor:pointer; color:#8a95a5; }
+.term-close:hover{ color:#fff; }
+.term-out{ flex:1; margin:0; padding:12px 14px; overflow:auto; color:#c6f6d5; font-size:12px;
+  line-height:1.5; font-family:Consolas,"Cascadia Mono",monospace; white-space:pre-wrap; word-break:break-all; }
+.term-in{ height:38px; background:#141a22; border:none; border-top:1px solid #1f2530; color:#dfe7f3;
+  padding:0 14px; font-size:12.5px; outline:none; font-family:Consolas,"Cascadia Mono",monospace; }

@@ -1,0 +1,327 @@
+#![windows_subsystem = "windows"]
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use base64::Engine;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use starlink_rs::{capture_jpeg, Event, Node};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Mutex;
+use tokio_tungstenite::tungstenite::Message as TMsg;
+
+struct St {
+    node: Arc<Node>,
+    status: Mutex<String>,
+    connected: Mutex<bool>,
+    peers: Mutex<Vec<Value>>,
+    last: Mutex<Option<Vec<u8>>>,
+    clip: Mutex<String>,
+    term: Mutex<String>,
+    my_id: String,
+    my_code: String,
+}
+
+type S = Arc<St>;
+
+fn env_or(k: &str, d: &str) -> String {
+    std::env::var(k).unwrap_or_else(|_| d.to_string())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let ui_dir = std::env::var("UI_DIR").unwrap_or_else(|_| "ui".into());
+    let port: u16 = env_or("UI_PORT", "8800").parse().unwrap_or(8800);
+    let signal = env_or("SIGNAL_URL", "ws://127.0.0.1:8765/ws");
+
+    let node = Arc::new(Node::new()?);
+    let st = Arc::new(St {
+        node: node.clone(),
+        status: Mutex::new("idle".into()),
+        connected: Mutex::new(false),
+        peers: Mutex::new(vec![]),
+        last: Mutex::new(None),
+        clip: Mutex::new(String::new()),
+        term: Mutex::new(String::new()),
+        my_id: env_or("DEVICE_ID", "LOCAL-PC"),
+        my_code: env_or("DEVICE_CODE", "123456"),
+    });
+
+    // 帧
+    {
+        let st = st.clone();
+        let mut ev = node.tx.subscribe();
+        tokio::spawn(async move {
+            while let Ok(e) = ev.recv().await {
+                match e {
+                    Event::Frame(f) => *st.last.lock().await = Some(f),
+                    Event::Ctrl(t) => {
+                        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                            if v.get("a").and_then(|x| x.as_str()) == Some("term_out") {
+                                let s2 = v.get("s").and_then(|x| x.as_str()).unwrap_or("");
+                                let mut t = st.term.lock().await;
+                                t.push_str(s2);
+                                if t.len() > 60000 {
+                                    let cut = t.len() - 60000;
+                                    *t = t[cut..].to_string();
+                                }
+                            }
+                            if v.get("a").and_then(|x| x.as_str()) == Some("clip_data") {
+                                *st.clip.lock().await =
+                                    v.get("s").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+
+    // 信令
+    {
+        let st = st.clone();
+        let signal = signal.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = signaling_loop(st.clone(), &signal).await {
+                    eprintln!("[ctl] signaling: {e}");
+                    *st.status.lock().await = "fail:信令服务器不可达".into();
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+        });
+    }
+
+    let app = Router::new()
+        .route("/rpc", get(rpc))
+        .route("/", get(root))
+        .route("/*path", get(static_file))
+        .with_state((st.clone(), ui_dir.clone()));
+
+    let addr = format!("127.0.0.1:{port}");
+    let url = format!("http://{addr}");
+    // 本地服务在后台线程，主线程跑内嵌 WebView2 窗口（不是浏览器）
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+            axum::serve(listener, app).await.unwrap();
+        });
+    });
+    std::thread::sleep(Duration::from_millis(700));
+
+    use tao::dpi::LogicalSize;
+    use tao::event_loop::{ControlFlow, EventLoop};
+    use tao::window::WindowBuilder;
+    let event_loop = EventLoop::new();
+    let window = WindowBuilder::new()
+        .with_title("星联远程")
+        .with_inner_size(LogicalSize::new(1150.0, 850.0))
+        .with_min_inner_size(LogicalSize::new(900.0, 640.0))
+        .build(&event_loop)?;
+    let _webview = wry::WebViewBuilder::new()
+        .with_url(&url)
+        .with_devtools(false)
+        .build(&window)?;
+    event_loop.run(move |_event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+    });
+}
+
+async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
+    let (ws, _) = tokio_tungstenite::connect_async(signal).await?;
+    let (mut sink, mut stream) = ws.split();
+    let reg = json!({
+        "type":"register",
+        "device_id": st.my_id,
+        "code": st.my_code,
+        "endpoints": st.node.endpoint_json(None),
+    });
+    sink.send(TMsg::Text(reg.to_string())).await?;
+
+    let st2 = st.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            st2.node.keepalive();
+        }
+    });
+
+    while let Some(Ok(msg)) = stream.next().await {
+        let text = match msg {
+            TMsg::Text(t) => t,
+            TMsg::Close(_) => break,
+            _ => continue,
+        };
+        let v: Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        match v.get("type").and_then(|x| x.as_str()).unwrap_or("") {
+            "peers" => {
+                if let Some(arr) = v.get("peers").and_then(|x| x.as_array()) {
+                    *st.peers.lock().await = arr.clone();
+                }
+            }
+            "peer_endpoint" => {
+                if let Some(ep) = v.get("endpoint") {
+                    st.node.punch(ep, Some("127.0.0.1"));
+                }
+            }
+            "accepted" => {
+                *st.status.lock().await = "connected".into();
+                *st.connected.lock().await = true;
+            }
+            "call_fail" => {
+                let r = v.get("reason").and_then(|x| x.as_str()).unwrap_or("");
+                *st.status.lock().await = format!("fail:{r}");
+            }
+            "hungup" => {
+                *st.status.lock().await = "idle".into();
+                *st.connected.lock().await = false;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+async fn root() -> impl IntoResponse {
+    let p = std::path::Path::new("ui/index.html");
+    match std::fs::read(p) {
+        Ok(b) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], b).into_response(),
+        Err(_) => "ui/index.html not found".into_response(),
+    }
+}
+
+async fn static_file(Path(path): Path<String>) -> Response {
+    let full = std::path::Path::new("ui").join(path.replace("..", ""));
+    match std::fs::read(&full) {
+        Ok(b) => {
+            let ct = match full.extension().and_then(|e| e.to_str()).unwrap_or("") {
+                "css" => "text/css",
+                "js" => "application/javascript",
+                "png" => "image/png",
+                "svg" => "image/svg+xml",
+                "ico" => "image/x-icon",
+                _ => "application/octet-stream",
+            };
+            ([(header::CONTENT_TYPE, ct)], b).into_response()
+        }
+        Err(_) => (axum::http::StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+async fn rpc(ws: WebSocketUpgrade, State((st, _ui)): State<(S, String)>) -> impl IntoResponse {
+    ws.on_upgrade(move |s| rpc_loop(s, st))
+}
+
+async fn rpc_loop(socket: WebSocket, st: S) {
+    let (mut sink, mut stream) = socket.split();
+    while let Some(Ok(msg)) = stream.next().await {
+        let text = match msg {
+            Message::Text(t) => t,
+            _ => continue,
+        };
+        let req: Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let id = req.get("id").cloned().unwrap_or(json!(0));
+        let m = req.get("method").and_then(|x| x.as_str()).unwrap_or("");
+        let p = req.get("params").cloned().unwrap_or(json!(null));
+        let res = dispatch(&st, m, p).await;
+        let out = json!({"id": id, "result": res});
+        if sink.send(Message::Text(out.to_string())).await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn dispatch(st: &S, m: &str, p: Value) -> Value {
+    match m {
+        "getState" => json!({
+            "device_id": st.my_id,
+            "code": st.my_code,
+            "peers": *st.peers.lock().await,
+            "room": null,
+            "status": *st.status.lock().await,
+            "connected": *st.connected.lock().await,
+        }),
+        "listPeers" => json!(*st.peers.lock().await),
+        "call" => {
+            *st.status.lock().await = "calling".into();
+            json!(true)
+        }
+        "hangup" => {
+            *st.status.lock().await = "idle".into();
+            *st.connected.lock().await = false;
+            json!(true)
+        }
+        "pollFrame" => {
+            let f = st.last.lock().await.take();
+            match f {
+                Some(b) => json!(base64::engine::general_purpose::STANDARD.encode(b)),
+                None => json!(null),
+            }
+        }
+        "sendInput" => {
+            if let Some(s) = p.as_str() {
+                st.node.send_input(s);
+            }
+            json!(true)
+        }
+        "requestClip" => {
+            st.node.send_ctrl("{\"a\":\"clip_req\"}");
+            json!(true)
+        }
+        "getClip" => json!(*st.clip.lock().await),
+        "sendClip" => {
+            if let Some(s) = p.as_str() {
+                st.node.send_ctrl(&json!({"a":"clip_set","s":s}).to_string());
+            }
+            json!(true)
+        }
+        "snap" => {
+            let p = std::env::temp_dir().join(format!("starlink_{}.png", rand::random::<u32>()));
+            match capture_jpeg(1, 1.0, 90) {
+                Ok(j) => match image::load_from_memory(&j) {
+                    Ok(img) => {
+                        let _ = img.save(&p);
+                        json!(p.to_string_lossy().to_string())
+                    }
+                    Err(e) => json!(format!("ERR:{e}")),
+                },
+                Err(e) => json!(format!("ERR:{e}")),
+            }
+        }
+        "localShot" => match capture_jpeg(1, 0.4, 45) {
+            Ok(j) => json!(base64::engine::general_purpose::STANDARD.encode(j)),
+            Err(_) => json!(null),
+        },
+        "termOpen" => {
+            st.node.send_ctrl("{\"a\":\"term_open\"}");
+            json!(true)
+        }
+        "termIn" => {
+            if let Some(s) = p.as_str() {
+                st.node.send_ctrl(&json!({"a":"term_in","s":s}).to_string());
+            }
+            json!(true)
+        }
+        "termClose" => {
+            st.node.send_ctrl("{\"a\":\"term_close\"}");
+            *st.term.lock().await = String::new();
+            json!(true)
+        }
+        "getTerm" => json!(*st.term.lock().await),
+        "minimize" | "toggleMaximize" => json!(true),
+        _ => json!(null),
+    }
+}

@@ -14,3 +14,5 @@ android/local.properties
 android/patch_audit.py
 *.bak
 *.tmp
+rust/target/
+release_rust/
