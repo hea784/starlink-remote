@@ -67,19 +67,32 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
                 };
                 let mut out = child.stdout.take().unwrap();
                 let mut tmp = [0u8; 65536];
+                let mut buf: Vec<u8> = Vec::with_capacity(1 << 18);
                 let mut total: u64 = 0;
+                let mut aus: u64 = 0;
                 let mut last = std::time::Instant::now();
                 loop {
                     match out.read(&mut tmp) {
                         Ok(0) | Err(_) => { eprintln!("[agent] nvenc stream ended"); break }
                         Ok(n) => {
                             total += n as u64;
-                            let has_peer = !node.endpoint_json(None).get("observed_ip").is_none();
-                            if has_peer { node.send_h264(&tmp[..n]); }
+                            buf.extend_from_slice(&tmp[..n]);
+                            // 按访问单元切分：遇到新的 VCL NAL(1/5) 即切出上一个 AU
+                            loop {
+                                match split_au(&buf) {
+                                    Some((au, consumed)) => {
+                                        let has_peer = !node.endpoint_json(None).get("observed_ip").is_none();
+                                        if has_peer { node.send_h264(&au); aus += 1; }
+                                        buf.drain(..consumed);
+                                    }
+                                    None => break,
+                                }
+                            }
                             if last.elapsed().as_secs() >= 2 {
-                                println!("[agent] h264 bytes={} KB/s≈{:.0} peer={} (nvenc)",
-                                    total, total as f64 / 2.0 / 1024.0, has_peer);
-                                total = 0; last = std::time::Instant::now();
+                                println!("[agent] h264 {:.0} KB/s au={} peer={} (nvenc)",
+                                    total as f64 / 2.0 / 1024.0, aus,
+                                    !node.endpoint_json(None).get("observed_ip").is_none());
+                                total = 0; aus = 0; last = std::time::Instant::now();
                             }
                         }
                     }
@@ -299,6 +312,34 @@ pub async fn run(device_id: String, code: String) -> anyhow::Result<()> {
         let _ = sink.send(Message::Text(json!({"type":"update_endpoints","endpoints":reg["endpoints"].clone()}).to_string())).await;
     }
     Ok(())
+}
+
+/// 找 Annex B 起始码
+fn find_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut i = from;
+    while i + 3 <= buf.len() {
+        if buf[i] == 0 && buf[i+1] == 0 && buf[i+2] == 1 { return Some((i, 3)); }
+        if i + 4 <= buf.len() && buf[i] == 0 && buf[i+1] == 0 && buf[i+2] == 0 && buf[i+3] == 1 { return Some((i, 4)); }
+        i += 1;
+    }
+    None
+}
+
+/// 从缓冲区切出一个完整 AU（下一 AU 的首个 VCL NAL 之前）
+fn split_au(buf: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let (s0, sc0) = find_start_code(buf, 0)?;
+    let mut pos = s0 + sc0;
+    let mut seen_vcl = false;
+    while let Some((s, sc)) = find_start_code(buf, pos) {
+        let nal_type = *buf.get(s + sc)? & 0x1F;
+        let is_vcl = nal_type == 1 || nal_type == 5;
+        if is_vcl && seen_vcl {
+            return Some((buf[..s].to_vec(), s));
+        }
+        if is_vcl { seen_vcl = true; }
+        pos = s + sc;
+    }
+    None
 }
 
 fn find_soi(buf: &[u8]) -> Option<usize> {

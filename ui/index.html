@@ -150,6 +150,7 @@
   </div>
   <div class="remote-screen" id="remoteScreen">
     <div class="remote-tip" id="remoteTip">正在建立 P2P 直连…</div>
+    <canvas id="remoteCanvas" style="display:none;max-width:100%;max-height:100%"></canvas>
     <img id="remoteImg" alt="远程桌面画面" style="display:none" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='675'%3E%3Crect width='1200' height='675' fill='%231b1d24'/%3E%3C/svg%3E">
   </div>
 </div>
@@ -281,6 +282,7 @@ function openRemote(s){
   $('#remoteTip').style.display = 'block';
   $('#remoteImg').style.display = 'none';
   $('#remoteTip').textContent = '正在建立 P2P 直连…';
+  startVd();
 }
 $('#btnDisconnect').onclick = () => { if(api()) api().hangup(); $('#remoteWin').classList.remove('show'); };
 
@@ -321,17 +323,23 @@ if (btnClipSend) btnClipSend.onclick = async () => {
     toast('已发送本机剪贴板到远端');
   } catch(e) { toast('无法读取本机剪贴板（需要剪贴板权限）'); }
 };
-function pos(e){
-  const r = img.getBoundingClientRect();
-  return { x: Math.round((e.clientX-r.left)/r.width*img.naturalWidth),
-           y: Math.round((e.clientY-r.top)/r.height*img.naturalHeight) };
+function posE(e){
+  const el = (remoteCanvas && remoteCanvas.style.display === 'block') ? remoteCanvas : img;
+  const r = el.getBoundingClientRect();
+  const w = el === remoteCanvas ? remoteCanvas.width : img.naturalWidth;
+  const h = el === remoteCanvas ? remoteCanvas.height : img.naturalHeight;
+  return { x: Math.round((e.clientX-r.left)/r.width*w), y: Math.round((e.clientY-r.top)/r.height*h) };
 }
+function pos(e){ return posE(e); }
 function send(e){
   if(!api() || img.style.display==='none' || watchOnly) return;
   const p = pos(e);
   api().sendInput(JSON.stringify({t:'move',x:p.x,y:p.y})).catch(()=>{});
 }
 img.onmousemove = send;
+remoteCanvas.onmousemove = send;
+remoteCanvas.onclick = e => { if(!api() || watchOnly) return; const p = posE(e); api().sendInput(JSON.stringify({t:'click',x:p.x,y:p.y,b:'left'})).catch(()=>{}); };
+remoteCanvas.oncontextmenu = e => { e.preventDefault(); if(api() && !watchOnly) api().sendInput(JSON.stringify({t:'click',b:'right'})).catch(()=>{}); };
 img.onclick = e => { if(!api() || img.style.display==='none' || watchOnly) return;
   const p = pos(e);
   api().sendInput(JSON.stringify({t:'click',x:p.x,y:p.y,b:'left'})).catch(()=>{}); };

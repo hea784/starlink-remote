@@ -29,7 +29,7 @@
     });
   }
 
-  const methods = ['getState','listPeers','call','hangup','pollFrame','sendInput','requestClip','getClip','sendClip','snap','localShot','minimize','toggleMaximize','termOpen','termIn','termClose','getTerm','fileBegin','fileChunk','fileEnd','sendCfg'];
+  const methods = ['getState','listPeers','call','hangup','pollFrame','sendInput','requestClip','getClip','sendClip','snap','localShot','minimize','toggleMaximize','termOpen','termIn','termClose','getTerm','fileBegin','fileChunk','fileEnd','sendCfg','pollH264'];
   const api = {};
   methods.forEach(m => { api[m] = (...a) => rpc(m, ...a); });
 

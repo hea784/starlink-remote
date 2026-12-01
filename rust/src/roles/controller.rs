@@ -23,6 +23,7 @@ struct St {
     peers: Mutex<Vec<Value>>,
     last: Mutex<Option<Vec<u8>>>,
     dec_tx: Mutex<Option<std::sync::mpsc::Sender<Vec<u8>>>>,
+    h264_q: Mutex<std::collections::VecDeque<Vec<u8>>>,
     canvas: Mutex<Option<image::RgbaImage>>,
     clip: Mutex<String>,
     term: Mutex<String>,
@@ -52,6 +53,7 @@ pub async fn run() -> anyhow::Result<()> {
         peers: Mutex::new(vec![]),
         last: Mutex::new(None),
         dec_tx: Mutex::new(None),
+        h264_q: Mutex::new(std::collections::VecDeque::new()),
         canvas: Mutex::new(None),
         clip: Mutex::new(String::new()),
         term: Mutex::new(String::new()),
@@ -415,6 +417,13 @@ async fn dispatch(st: &S, m: &str, p: Value) -> Value {
             Ok(j) => json!(base64::engine::general_purpose::STANDARD.encode(j)),
             Err(_) => json!(null),
         },
+        "pollH264" => {
+            let mut q = st.h264_q.lock().await;
+            match q.pop_front() {
+                Some(au) => json!(base64::engine::general_purpose::STANDARD.encode(au)),
+                None => json!(null),
+            }
+        }
         "sendCfg" => {
             if p.is_object() {
                 let mut v = p.clone();
