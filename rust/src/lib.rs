@@ -12,10 +12,12 @@ pub const T_PUNCH: u8 = 1;
 pub const T_FRAME: u8 = 2;
 pub const T_INPUT: u8 = 3;
 pub const T_CTRL: u8 = 4;
+pub const T_FRAME_ROI: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub enum Event {
     Frame(Vec<u8>),
+    Roi(Vec<u8>),
     Input(String),
     Ctrl(String),
     Peer(SocketAddr),
@@ -85,7 +87,7 @@ impl Node {
                     }
                     continue;
                 }
-                if typ != T_FRAME && typ != T_INPUT && typ != T_CTRL {
+                if typ != T_FRAME && typ != T_INPUT && typ != T_CTRL && typ != T_FRAME_ROI {
                     continue;
                 }
                 // 所有类型统一按 frameId 重组（CTRL/INPUT 也可能是多片大消息）
@@ -105,6 +107,7 @@ impl Node {
                     }
                     match typ {
                         T_FRAME => { let _ = tx2.send(Event::Frame(merged)); }
+                        T_FRAME_ROI => { let _ = tx2.send(Event::Roi(merged)); }
                         T_INPUT => { let _ = tx2.send(Event::Input(String::from_utf8_lossy(&merged).to_string())); }
                         T_CTRL => { let _ = tx2.send(Event::Ctrl(String::from_utf8_lossy(&merged).to_string())); }
                         _ => {}
@@ -197,6 +200,16 @@ impl Node {
         self.send_chunks(T_FRAME, jpeg);
     }
 
+    pub fn send_roi(&self, x: u32, y: u32, w: u32, h: u32, jpeg: &[u8]) {
+        let mut p = Vec::with_capacity(16 + jpeg.len());
+        p.extend_from_slice(&x.to_be_bytes());
+        p.extend_from_slice(&y.to_be_bytes());
+        p.extend_from_slice(&w.to_be_bytes());
+        p.extend_from_slice(&h.to_be_bytes());
+        p.extend_from_slice(jpeg);
+        self.send_chunks(T_FRAME_ROI, &p);
+    }
+
     pub fn keepalive(&self) {
         let targets = self.peers.lock().unwrap().clone();
         let mut hdr = [0u8; HDR];
@@ -208,13 +221,13 @@ impl Node {
 }
 
 /// 抓屏 + 缩放 + JPEG（对应 UU 的采集/编码最小实现）
-pub fn capture_jpeg(monitor: usize, scale: f32, quality: u8) -> anyhow::Result<Vec<u8>> {
+pub fn capture_frame(monitor: usize, scale: f32) -> anyhow::Result<(u32, u32, Vec<u8>)> {
     let monitors = xcap::Monitor::all()?;
     let m = monitors
         .get(monitor.saturating_sub(1))
         .or_else(|| monitors.first())
         .ok_or_else(|| anyhow::anyhow!("no monitor"))?;
-    let img = m.capture_image()?; // RgbaImage
+    let img = m.capture_image()?;
     let (w, h) = (img.width(), img.height());
     let nw = ((w as f32 * scale) as u32).max(2);
     let nh = ((h as f32 * scale) as u32).max(2);
@@ -224,11 +237,22 @@ pub fn capture_jpeg(monitor: usize, scale: f32, quality: u8) -> anyhow::Result<V
         nh,
         image::imageops::FilterType::Triangle,
     );
+    Ok((nw, nh, resized.into_raw()))
+}
+
+pub fn encode_jpeg(w: u32, h: u32, rgba: &[u8], quality: u8) -> anyhow::Result<Vec<u8>> {
+    let img = image::RgbaImage::from_raw(w, h, rgba.to_vec())
+        .ok_or_else(|| anyhow::anyhow!("bad frame buffer"))?;
     let mut out = Vec::new();
     let mut cursor = Cursor::new(&mut out);
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, quality);
-    enc.encode_image(&resized)?;
+    enc.encode_image(&image::DynamicImage::ImageRgba8(img))?;
     Ok(out)
+}
+
+pub fn capture_jpeg(monitor: usize, scale: f32, quality: u8) -> anyhow::Result<Vec<u8>> {
+    let (w, h, rgba) = capture_frame(monitor, scale)?;
+    encode_jpeg(w, h, &rgba, quality)
 }
 
 /// 输入注入（Windows）：鼠标绝对移动/点击、Unicode 文本

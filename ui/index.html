@@ -95,8 +95,8 @@
         <div class="set-row">
           <div class="info"><div class="t">画面设置</div><div class="d">显示器 / 帧率 / 画质（实时生效于被控端）</div></div>
           <select class="input" id="cfgMonitor" style="width:110px;padding:8px 10px"><option value="1">显示器 1</option><option value="2">显示器 2</option></select>
-          <select class="input" id="cfgFps" style="width:96px;padding:8px 10px;margin-left:8px"><option>30</option><option>60</option><option selected>90</option><option>144</option></select>
-          <select class="input" id="cfgQuality" style="width:110px;padding:8px 10px;margin-left:8px"><option value="1">流畅</option><option value="2" selected>均衡</option><option value="3">高清</option></select>
+          <select class="input" id="cfgFps" style="width:96px;padding:8px 10px;margin-left:8px"><option>30</option><option selected>60</option><option>90</option><option>144</option></select>
+          <select class="input" id="cfgQuality" style="width:110px;padding:8px 10px;margin-left:8px"><option value="1">流畅</option><option value="2" selected>均衡</option><option value="3">高清</option><option value="4">原画 1080p</option></select>
           <button class="btn primary" id="cfgApply" style="margin-left:8px">应用</button>
         </div>
       </div>
@@ -378,8 +378,8 @@ if(cfgApply) cfgApply.onclick = () => {
   const m = +document.getElementById('cfgMonitor').value;
   const f = +document.getElementById('cfgFps').value;
   const q = +document.getElementById('cfgQuality').value;
-  const scale = q === 1 ? 0.35 : (q === 2 ? 0.45 : 0.6);
-  const quality = q === 1 ? 30 : (q === 2 ? 38 : 55);
+  const scale = q === 1 ? 0.35 : (q === 2 ? 0.45 : (q === 3 ? 0.6 : 1.0));
+  const quality = q === 1 ? 30 : (q === 2 ? 38 : (q === 3 ? 55 : 68));
   if(api()) api().sendCfg({ monitor: m, fps: f, scale, quality });
   toast('画面设置已应用：显示器 ' + m + ' · ' + f + ' FPS');
 };

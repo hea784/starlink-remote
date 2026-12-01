@@ -20,6 +20,7 @@ struct Room {
 
 struct Peer {
     code: String,
+    caps: serde_json::Value,
     endpoints: Value,
     tx: mpsc::UnboundedSender<String>,
 }
@@ -71,7 +72,7 @@ async fn handle(socket: WebSocket, st: AppState) {
                 let ep = v.get("endpoints").cloned().unwrap_or(json!({}));
                 st.peers.lock().await.insert(
                     id.clone(),
-                    Peer { code: code.clone(), endpoints: ep, tx: tx.clone() },
+                    Peer { code: code.clone(), caps: v.get("caps").cloned().unwrap_or(json!([])), endpoints: ep, tx: tx.clone() },
                 );
                 send(&tx, json!({"type":"registered","device_id":id,"code":code}));
                 me = Some(id);
@@ -107,8 +108,9 @@ async fn handle(socket: WebSocket, st: AppState) {
                         send(&p.tx, json!({"type":"incoming","room":room,"from":from}));
                         send(&tx, json!({"type":"calling","room":room}));
                         let target_ep = p.endpoints.clone();
+                        let target_caps = p.caps.clone();
                         let my_ep = peers.get(&from).map(|x| x.endpoints.clone()).unwrap_or(json!({}));
-                        send(&tx, json!({"type":"peer_endpoint","room":room,"endpoint":target_ep}));
+                        send(&tx, json!({"type":"peer_endpoint","room":room,"endpoint":target_ep,"caps":target_caps}));
                         send(&p.tx, json!({"type":"peer_endpoint","room":room,"endpoint":my_ep}));
                         st.rooms.lock().await.insert(
                             room,

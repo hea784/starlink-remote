@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use starlink_rs::{capture_jpeg, Event, Node};
+use starlink_rs::{capture_jpeg, encode_jpeg, Event, Node};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -22,6 +22,7 @@ struct St {
     connected: Mutex<bool>,
     peers: Mutex<Vec<Value>>,
     last: Mutex<Option<Vec<u8>>>,
+    canvas: Mutex<Option<image::RgbaImage>>,
     clip: Mutex<String>,
     term: Mutex<String>,
     proxy: tao::event_loop::EventLoopProxy<UserEvent>,
@@ -49,6 +50,7 @@ pub async fn run() -> anyhow::Result<()> {
         connected: Mutex::new(false),
         peers: Mutex::new(vec![]),
         last: Mutex::new(None),
+        canvas: Mutex::new(None),
         clip: Mutex::new(String::new()),
         term: Mutex::new(String::new()),
         proxy: proxy.clone(),
@@ -63,7 +65,39 @@ pub async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move {
             while let Ok(e) = ev.recv().await {
                 match e {
-                    Event::Frame(f) => *st.last.lock().await = Some(f),
+                    Event::Frame(f) => {
+                        if let Ok(img) = image::load_from_memory(&f) {
+                            *st.canvas.lock().await = Some(img.to_rgba8());
+                        }
+                        *st.last.lock().await = Some(f);
+                    }
+                    Event::Roi(payload) => {
+                        if payload.len() > 16 {
+                            let x = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
+                            let y = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
+                            let w = u32::from_be_bytes([payload[8], payload[9], payload[10], payload[11]]);
+                            let h = u32::from_be_bytes([payload[12], payload[13], payload[14], payload[15]]);
+                            if let Ok(patch) = image::load_from_memory(&payload[16..]) {
+                                let patch = patch.to_rgba8();
+                                let mut g = st.canvas.lock().await;
+                                if let Some(canvas) = g.as_mut() {
+                                    for row in 0..h.min(patch.height()) {
+                                        for col in 0..w.min(patch.width()) {
+                                            let px = patch.get_pixel(col, row);
+                                            if x + col < canvas.width() && y + row < canvas.height() {
+                                                canvas.put_pixel(x + col, y + row, *px);
+                                            }
+                                        }
+                                    }
+                                    let (cw, ch) = (canvas.width(), canvas.height());
+                                    let raw = canvas.clone().into_raw();
+                                    if let Ok(jpg) = encode_jpeg(cw, ch, &raw, 42) {
+                                        *st.last.lock().await = Some(jpg);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Event::Ctrl(t) => {
                         if let Ok(v) = serde_json::from_str::<Value>(&t) {
                             if v.get("a").and_then(|x| x.as_str()) == Some("term_out") {
@@ -171,6 +205,7 @@ async fn signaling_loop(st: S, signal: &str) -> anyhow::Result<()> {
         "type":"register",
         "device_id": st.my_id,
         "code": st.my_code,
+        "caps": ["roi"],
         "endpoints": st.node.endpoint_json(None),
     });
     sink.send(TMsg::Text(reg.to_string())).await?;
